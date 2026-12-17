@@ -1,0 +1,104 @@
+<!doctype html><meta charset="utf-8"><title>Arcade</title>
+<style>
+body{margin:0;background:radial-gradient(circle at 60% 30%,#2b2f63,#0d0f22);color:#fff;font:600 18px system-ui,sans-serif;display:flex;gap:20px;padding:20px;box-sizing:border-box;height:100vh}
+aside{width:240px;text-align:center;overflow-wrap:anywhere;background:#ffffff0d;border-radius:20px;padding:12px}
+#qr svg{width:220px;height:220px;border-radius:12px}h1{color:#ffd84d;margin:8px 0 16px}
+#code{font-size:52px;letter-spacing:8px}#url{font-size:13px;opacity:.7}
+main{flex:1;display:flex;align-items:center;min-width:0}canvas{width:100%;max-height:100%;object-fit:contain}
+</style>
+<aside><h1>SPIKE BALL</h1><div id="qr"></div><div id="code"></div><div id="url">Connecting…</div>
+<p>Scan to join. Up to 8 players.<br>Move · Jump · Dash / Throw</p></aside>
+<main><canvas id="c" width="1600" height="900"></canvas></main>
+<script>
+const g = c.getContext('2d'), COLORS = ['#ff5d6c', '#3fc1ff'], DARK = ['#a82c46', '#1a6fb0'];
+// World (x, y on the floor, z up) to screen: farther things are smaller
+const P = (x, y, z = 0) => { const k = .8 + .2 * y / 900; return [800 + (x - 800) * k * .96, 170 + y * .74 - z * k, k]; };
+function poly(pts, fill, stroke) {
+  g.beginPath(); pts.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](p[0], p[1])); g.closePath();
+  if (fill) { g.fillStyle = fill; g.fill(); }
+  if (stroke) { g.strokeStyle = stroke; g.lineWidth = 5; g.stroke(); }
+}
+function oval(x, y, rx, ry, fill) { g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fillStyle = fill; g.fill(); }
+let state, score = [0, 0], shake = 0, bits = [], trail = [];
+
+const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?role=host`);
+ws.onclose = () => url.textContent = 'Disconnected. Reload the page.';
+ws.onmessage = e => {
+  const m = JSON.parse(e.data);
+  if (m.code) { code.textContent = m.code; url.textContent = m.url; qr.innerHTML = m.qr; }
+  if (m.state) state = m.state;
+};
+
+function goal(side) {
+  const x = side * 1600, back = x + (side ? 55 : -55), col = COLORS[side];
+  poly([P(back, 300), P(back, 600), P(back, 600, 200), P(back, 300, 200)], col + '33', col);
+  for (const y of [300, 600]) poly([P(x, y), P(x, y, 200), P(back, y, 200), P(back, y)], col + '22', col);
+}
+function player(p) {
+  const [sx, sy, k] = P(p.x, p.y), [x, y] = P(p.x, p.y, p.z);
+  oval(sx, sy, 34 * k / (1 + p.z / 200), 13 * k / (1 + p.z / 200), '#0006');
+  g.save(); g.translate(x, y); g.scale(k, k);
+  g.fillStyle = DARK[p.team]; g.beginPath(); g.roundRect(-28, -62, 56, 66, 26); g.fill();
+  g.fillStyle = COLORS[p.team]; g.beginPath(); g.roundRect(-28, -68, 56, 62, 26); g.fill();
+  for (const d of [-10, 10]) {
+    oval(d + p.ax * 9, -44 + p.ay * 5, 8, 10, '#fff');
+    oval(d + p.ax * 13, -43 + p.ay * 7, 4, 5, '#14172b');
+  }
+  g.fillStyle = '#fff'; g.font = 'bold 24px system-ui'; g.fillText(p.name, 0, -80);
+  g.restore();
+}
+function ball(s) {
+  const [bx, by] = s.ball, [sx, sy, k] = P(bx, by), stuck = !!s.carrier;
+  const [x, y] = P(bx + (stuck ? s.players[s.carrier].ax * 34 : 0), by + (stuck ? 12 : 0), s.bz);
+  if (!stuck) oval(sx, sy, 20 * k, 8 * k, '#0005');
+  trail.push([x, y]); if (trail.length > 10) trail.shift();
+  if (!stuck) trail.forEach((t, i) => oval(t[0], t[1], i * 1.6, i * 1.6, `rgba(255,216,77,${i / 40})`));
+  g.save(); g.translate(x, y); g.scale(k, k); g.rotate(bx / 40);
+  g.shadowColor = '#ffd84d'; g.shadowBlur = stuck ? 35 : 15;
+  g.beginPath();
+  for (let i = 0; i < 20; i++) { const r = i % 2 ? 16 : 28, a = i * Math.PI / 10; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+  g.fillStyle = '#ffd84d'; g.fill(); g.shadowBlur = 0; oval(0, 0, 9, 9, '#ff9f1c');
+  g.restore();
+}
+function frame() {
+  requestAnimationFrame(frame);
+  const s = state; if (!s) return;
+  s.score.forEach((n, t) => {
+    if (n > score[t]) {
+      shake = 18;
+      const [x, y] = P(t ? 0 : 1600, 450, 80);
+      for (let i = 0; i < 90; i++) bits.push({x, y, vx: Math.random() * 16 - 8, vy: -Math.random() * 16, life: 90, c: [COLORS[t], '#ffd84d', '#fff'][i % 3]});
+    }
+  });
+  score = [...s.score];
+  g.clearRect(0, 0, 1600, 900);
+  g.save(); g.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake); shake *= .9;
+  g.textAlign = 'center';
+  // Back wall and crowd
+  poly([P(0, 0), P(1600, 0), P(1600, 0, 70), P(0, 0, 70)], '#3a3f7a');
+  for (let i = 0; i < 110; i++) oval(170 + i * 11.6, 92 + (i % 3) * 9 - (s.time > 0 && shake > 1 ? i % 2 * 8 : 0), 5, 5, ['#ff5d6c', '#3fc1ff', '#ffd84d', '#c9ccf0'][i * 7 % 4]);
+  // Floor: slab edge, mown stripes, lines
+  poly([P(0, 900), P(1600, 900), P(1600, 900, -36), P(0, 900, -36)], '#14593f');
+  for (let i = 0; i < 10; i++) poly([P(i * 160, 0), P(i * 160 + 160, 0), P(i * 160 + 160, 900), P(i * 160, 900)], i % 2 ? '#25a56a' : '#2bb575');
+  poly([P(8, 8), P(1592, 8), P(1592, 892), P(8, 892)], null, '#fff9');
+  poly([P(800, 8), P(800, 892)], null, '#fff9');
+  poly(Array.from({length: 40}, (_, i) => P(800 + Math.cos(i / 6.366) * 150, 450 + Math.sin(i / 6.366) * 150)), null, '#fff9');
+  goal(0); goal(1);
+  // Draw far to near
+  const items = Object.values(s.players).map(p => [p.y, () => player(p)]);
+  items.push([s.ball[1] + 1, () => ball(s)]);
+  items.sort((a, b) => a[0] - b[0]).forEach(i => i[1]());
+  bits = bits.filter(b => b.life-- > 0);
+  for (const b of bits) { b.x += b.vx; b.y += b.vy; b.vy += .5; g.fillStyle = b.c; g.fillRect(b.x, b.y, 10, 10); }
+  g.restore();
+  // Scoreboard
+  const t = Math.max(0, Math.ceil(s.time));
+  [[610, COLORS[0], s.score[0]], [800, '#14172b', `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`], [990, COLORS[1], s.score[1]]].forEach(([x, col, v]) => {
+    g.fillStyle = col; g.beginPath(); g.roundRect(x - 90, 8, 180, 68, 18); g.fill();
+    g.fillStyle = '#fff'; g.font = 'bold 48px system-ui'; g.fillText(v, x, 59);
+  });
+  const banner = s.time <= 0 ? (s.score[0] === s.score[1] ? 'DRAW!' : (s.score[0] > s.score[1] ? 'RED' : 'BLUE') + ' WINS!') : bits.length > 30 ? 'GOAL!' : '';
+  if (banner) { g.font = '900 140px system-ui'; g.lineWidth = 14; g.strokeStyle = '#14172b'; g.strokeText(banner, 800, 430); g.fillStyle = '#ffd84d'; g.fillText(banner, 800, 430); }
+}
+frame();
+</script>
