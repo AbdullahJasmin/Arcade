@@ -7,7 +7,7 @@ aside{width:240px;text-align:center;overflow-wrap:anywhere;background:#ffffff0d;
 main{flex:1;display:flex;align-items:center;min-width:0}canvas{width:100%;max-height:100%;object-fit:contain}
 </style>
 <aside><h1>SPIKE BALL</h1><div id="qr"></div><div id="code"></div><div id="url">Connecting…</div>
-<p>Scan to join. Up to 8 players.<br>Move · Jump · Dash / Throw</p></aside>
+<p>Scan to join. Up to 8 players.<br>Move · Jump · Boost · Release</p></aside>
 <main><canvas id="c" width="1600" height="900"></canvas></main>
 <script>
 const g = c.getContext('2d'), COLORS = ['#ff5d6c', '#3fc1ff'], DARK = ['#a82c46', '#1a6fb0'];
@@ -26,7 +26,10 @@ ws.onclose = () => url.textContent = 'Disconnected. Reload the page.';
 ws.onmessage = e => {
   const m = JSON.parse(e.data);
   if (m.code) { code.textContent = m.code; url.textContent = m.url; qr.innerHTML = m.qr; }
-  if (m.state) state = m.state;
+  if (m.state) {
+    for (const [id, p] of Object.entries(m.state.players)) { const o = state?.players[id]; if (o) { p.px = o.x; p.py = o.y; } }
+    state = m.state;
+  }
 };
 
 function goal(side) {
@@ -35,21 +38,32 @@ function goal(side) {
   for (const y of [300, 600]) poly([P(x, y), P(x, y, 200), P(back, y, 200), P(back, y)], col + '22', col);
 }
 function player(p) {
-  const [sx, sy, k] = P(p.x, p.y), [x, y] = P(p.x, p.y, p.z);
-  oval(sx, sy, 34 * k / (1 + p.z / 200), 13 * k / (1 + p.z / 200), '#0006');
-  g.save(); g.translate(x, y); g.scale(k, k);
-  g.fillStyle = DARK[p.team]; g.beginPath(); g.roundRect(-28, -62, 56, 66, 26); g.fill();
-  g.fillStyle = COLORS[p.team]; g.beginPath(); g.roundRect(-28, -68, 56, 62, 26); g.fill();
-  for (const d of [-10, 10]) {
-    oval(d + p.ax * 9, -44 + p.ay * 5, 8, 10, '#fff');
-    oval(d + p.ax * 13, -43 + p.ay * 7, 4, 5, '#14172b');
-  }
-  g.fillStyle = '#fff'; g.font = 'bold 24px system-ui'; g.fillText(p.name, 0, -80);
-  g.restore();
+  const h = Math.atan2(p.ay, p.ax), co = Math.cos(h), si = Math.sin(h);
+  // car-space (forward f, side d, height z) to screen
+  const Q = (f, d, z) => P(p.x + f * co - d * si, p.y + f * si + d * co, p.z + z);
+  const prism = (base, top, z0, z1, side, lid) => {
+    base.map((a, i) => [a, base[(i + 1) % base.length], top[(i + 1) % top.length], top[i]])
+      .sort((m, n) => Q(m[0][0], m[0][1], 0)[1] + Q(m[1][0], m[1][1], 0)[1] - Q(n[0][0], n[0][1], 0)[1] - Q(n[1][0], n[1][1], 0)[1])
+      .forEach(([a, b, c2, d]) => poly([Q(...a, z0), Q(...b, z0), Q(...c2, z1), Q(...d, z1)], side));
+    poly(top.map(v => Q(...v, z1)), lid);
+  };
+  const box = (f0, f1, w) => [[f1, -w], [f1, w], [f0, w], [f0, -w]];
+  const [sx, sy, k] = P(p.x, p.y);
+  oval(sx, sy, 58 * k, 24 * k, '#0005');
+  if (Math.hypot(p.x - (p.px ?? p.x), p.y - (p.py ?? p.y)) > 11)
+    for (let i = 0; i < 4; i++) { const [x, y] = Q(-60 - i * 16, 0, 16); oval(x, y, 14 - i * 3, 10 - i * 2, i ? '#ff9f1c99' : '#fff7c2'); }
+  const wheels = [[-30, -30], [32, -30], [-30, 30], [32, 30]].sort((a, b) => Q(...a, 0)[1] - Q(...b, 0)[1]);
+  const wheel = ([f, d]) => prism(box(f - 14, f + 14, 7).map(v => [v[0], v[1] + d]), box(f - 11, f + 11, 7).map(v => [v[0], v[1] + d]), 0, 24, '#0c0e1c', '#2a2e47');
+  wheels.slice(0, 2).forEach(wheel);
+  prism(box(-48, 52, 27), box(-46, 44, 25), 12, 32, DARK[p.team], COLORS[p.team]);
+  wheels.slice(2).forEach(wheel);
+  prism(box(-28, 18, 22), box(-20, 2, 17), 32, 52, '#bfe9ff', COLORS[p.team]);
+  for (const d of [-17, 17]) { const [x, y] = Q(52, d, 22); oval(x, y, 5 * k, 4 * k, '#fff7c2'); }
+  const [nx, ny] = Q(0, 0, 80); g.fillStyle = '#fff'; g.font = 'bold 24px system-ui'; g.fillText(p.name, nx, ny);
 }
 function ball(s) {
   const [bx, by] = s.ball, [sx, sy, k] = P(bx, by), stuck = !!s.carrier;
-  const [x, y] = P(bx + (stuck ? s.players[s.carrier].ax * 34 : 0), by + (stuck ? 12 : 0), s.bz);
+  const [x, y] = P(bx, by, s.bz);
   if (!stuck) oval(sx, sy, 20 * k, 8 * k, '#0005');
   trail.push([x, y]); if (trail.length > 10) trail.shift();
   if (!stuck) trail.forEach((t, i) => oval(t[0], t[1], i * 1.6, i * 1.6, `rgba(255,216,77,${i / 40})`));

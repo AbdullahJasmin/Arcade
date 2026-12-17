@@ -6,8 +6,9 @@ body{margin:0;height:100dvh;overflow:hidden;background:#14172b;color:#fff;font:6
 form,#pad{height:100%;display:flex;align-items:center;justify-content:center;gap:12px}
 form{flex-direction:column}input,button{font:inherit;padding:14px;border-radius:12px;border:0;width:240px;text-align:center}
 #pad{display:none;justify-content:space-between;padding:4vw;touch-action:none}
+#row{display:flex;gap:4vw}#rel,#jump{font-size:15px}#rel{width:min(20vw,32vh);height:min(20vw,32vh);border-radius:50%;background:#ff8a5c;color:#14172b;display:flex;align-items:center;justify-content:center;touch-action:none}
 #btns{display:flex;flex-direction:column;align-items:flex-end;gap:3vh}
-#jump{width:min(20vw,32vh);height:min(20vw,32vh);border-radius:50%;background:#62e3a0;color:#14172b;display:flex;align-items:center;justify-content:center;touch-action:none;margin-right:12vw}
+#jump{width:min(20vw,32vh);height:min(20vw,32vh);border-radius:50%;background:#62e3a0;color:#14172b;display:flex;align-items:center;justify-content:center;touch-action:none}
 #stick,#tap{width:min(36vw,58vh);aspect-ratio:1;border-radius:50%;touch-action:none;position:relative;flex:none}
 #stick{background:#ffffff18}#nub{position:absolute;left:30%;top:30%;width:40%;height:40%;border-radius:50%;background:#fff8;pointer-events:none}
 #tap{background:#ffd84d;color:#14172b;display:flex;align-items:center;justify-content:center;font-size:24px;text-align:center}
@@ -15,7 +16,7 @@ form{flex-direction:column}input,button{font:inherit;padding:14px;border-radius:
 </style>
 <div id="msg"></div>
 <form><input id="code" placeholder="Room code" maxlength="4" required><input id="nick" placeholder="Your name" maxlength="10" required><button>Join</button></form>
-<div id="pad"><div id="stick"><div id="nub"></div></div><div id="btns"><div id="jump">JUMP</div><div id="tap">DASH /<br>THROW</div></div></div>
+<div id="pad"><div id="stick"><div id="nub"></div></div><div id="btns"><div id="row"><div id="rel">RELEASE</div><div id="jump">JUMP</div></div><div id="tap">BOOST</div></div></div>
 <script>
 const $ = s => document.querySelector(s), form = $('form'), stick = $('#stick'), msg = $('#msg');
 $('#code').value = new URLSearchParams(location.search).get('code') || '';
@@ -51,4 +52,5 @@ stick.onpointermove = move;
 stick.onpointerup = stick.onpointercancel = e => { if (e.pointerId === finger) { finger = null; set(0, 0); } };
 $('#tap').onpointerdown = () => { buzz(15); send({tap: true}); };
 $('#jump').onpointerdown = () => { buzz(15); send({jump: true}); };
+$('#rel').onpointerdown = () => { buzz(15); send({release: true}); };
 </script>

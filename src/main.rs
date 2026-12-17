@@ -149,6 +149,7 @@ async fn phone(mut socket: WebSocket, q: HashMap<String, String>, rooms: Rooms) 
                 (p.ix, p.iy) = (x / len, y / len);
                 if v["tap"] == true { p.pressed = true; }
                 if v["jump"] == true { p.jump = true; }
+                if v["release"] == true { p.release = true; }
             }
         }
     }

@@ -1,4 +1,4 @@
-//! Spike Ball: touch the ball and you're stuck until you throw it.
+//! Spike Ball: cars catch the ball on their spikes, drive with it and release it.
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -18,6 +18,7 @@ pub struct Player {
     pub z: f32,
     #[serde(skip)] vz: f32,
     #[serde(skip)] pub jump: bool,
+    #[serde(skip)] pub release: bool,
     #[serde(skip)] vx: f32,
     #[serde(skip)] vy: f32,
     #[serde(skip)] pub ix: f32,
@@ -55,7 +56,7 @@ impl Game {
         let x = if team == 0 { W * 0.25 } else { W * 0.75 };
         let y = 150.0 + count(team) as f32 * 190.0;
         let ax = if team == 0 { 1.0 } else { -1.0 };
-        self.players.insert(id.into(), Player { name, team, x, y, z: 0.0, vz: 0.0, jump: false, vx: 0.0, vy: 0.0, ix: 0.0, iy: 0.0,
+        self.players.insert(id.into(), Player { name, team, x, y, z: 0.0, vz: 0.0, jump: false, release: false, vx: 0.0, vy: 0.0, ix: 0.0, iy: 0.0,
             pressed: false, cool: 0.0, no_catch: 0.0, ax, ay: 0.0 });
     }
 
@@ -106,23 +107,20 @@ impl Game {
             p.vz -= 1800.0 * DT;
             p.z = (p.z + p.vz * DT).max(0.0);
             let carrying = self.carrier.as_deref() == Some(id.as_str());
-            if carrying {
-                (p.vx, p.vy) = (0.0, 0.0);
-                if p.pressed || self.held > 3.0 {
-                    self.bv = [p.ax * 1100.0, p.ay * 1100.0];
-                    self.bvz = 200.0 + p.z;
-                    p.no_catch = 0.4;
-                    thrown = true;
-                }
-            } else {
-                p.vx += (p.ix * 380.0 - p.vx) * 0.15;
-                p.vy += (p.iy * 380.0 - p.vy) * 0.15;
-                if p.pressed && p.cool <= 0.0 {
-                    p.vx = p.ax * 1100.0;
-                    p.vy = p.ay * 1100.0;
-                    p.cool = 1.2;
-                }
+            p.vx += (p.ix * 420.0 - p.vx) * 0.12;
+            p.vy += (p.iy * 420.0 - p.vy) * 0.12;
+            if p.pressed && p.cool <= 0.0 {
+                p.vx = p.ax * 1100.0;
+                p.vy = p.ay * 1100.0;
+                p.cool = 1.2;
             }
+            if carrying && (p.release || self.held > 5.0) {
+                self.bv = [p.vx + p.ax * 700.0, p.vy + p.ay * 700.0];
+                self.bvz = 180.0 + p.z;
+                p.no_catch = 0.5;
+                thrown = true;
+            }
+            p.release = false;
             p.pressed = false;
             p.x = (p.x + p.vx * DT).clamp(PR, W - PR);
             p.y = (p.y + p.vy * DT).clamp(PR, H - PR);
@@ -135,7 +133,8 @@ impl Game {
             self.held += DT;
             let p = &self.players[&c];
             let (x, y, team, z) = (p.x, p.y, p.team, p.z);
-            self.ball = [x, y];
+            let nose = [x + p.ax * 55.0, y + p.ay * 55.0];
+            self.ball = [nose[0].clamp(BR, W - BR), nose[1].clamp(BR, H - BR)];
             self.bz = z + 30.0;
             if let Some(d) = dashers.iter().find(|d| d.3 != team && (d.4 - z).abs() < 60.0 && (d.1 - x).hypot(d.2 - y) < PR * 2.0) {
                 let (dx, dy) = (x - d.1, y - d.2);
@@ -145,6 +144,11 @@ impl Game {
                 self.bvz = 300.0;
                 self.carrier = None;
                 buzz.extend([c, d.0.clone()]);
+            } else if (nose[0] <= BR || nose[0] >= W - BR) && (nose[1] - H / 2.0).abs() < GOAL && z < 170.0 {
+                self.score[if nose[0] <= BR { 1 } else { 0 }] += 1;
+                self.carrier = None;
+                self.pause = 2.0;
+                buzz.extend(self.players.keys().cloned());
             }
             return buzz;
         }
