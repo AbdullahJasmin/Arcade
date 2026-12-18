@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>Spike Ball pad</title>
+<style>
+*{box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+body{margin:0;height:100dvh;overflow:hidden;background:#14172b;color:#fff;font:600 18px system-ui,sans-serif}
+form,#pad{height:100%;display:flex;align-items:center;justify-content:center;gap:12px}
+form{flex-direction:column}input,button,select{font:inherit;padding:14px;border-radius:12px;border:0;width:240px;text-align:center}
+#pad{display:none;justify-content:space-between;padding:4vw;touch-action:none}
+#stick{width:min(38vw,62vh);aspect-ratio:1;border-radius:50%;background:#ffffff18;position:relative;touch-action:none;flex:none}
+#nub{position:absolute;left:30%;top:30%;width:40%;height:40%;border-radius:50%;background:#fff8;pointer-events:none}
+#btns{display:flex;flex-direction:column;align-items:flex-end;gap:3vh}#row{display:flex;gap:4vw}
+.b{border-radius:50%;display:flex;align-items:center;justify-content:center;touch-action:none;color:#14172b;font-size:15px}
+#boost{width:min(34vw,52vh);height:min(34vw,52vh);background:#ffd84d;font-size:24px}
+#jump,#rel{width:min(19vw,30vh);height:min(19vw,30vh)}#jump{background:#62e3a0}#rel{background:#ff8a5c}
+.b.on{filter:brightness(.75)}#msg{position:fixed;top:8px;left:0;right:0;text-align:center;pointer-events:none}
+</style>
+<div id="msg"></div>
+<form><input id="nick" placeholder="Your name" maxlength="10" required>
+<select id="team"><option value="0">Red team</option><option value="1">Blue team</option></select><button>Join</button></form>
+<div id="pad"><div id="stick"><div id="nub"></div></div>
+<div id="btns"><div id="row"><div class="b" id="rel">RELEASE</div><div class="b" id="jump">JUMP</div></div><div class="b" id="boost">BOOST</div></div></div>
+<script>
+const $ = s => document.querySelector(s), st = {x: 0, y: 0, boost: false, jump: false, release: false};
+let ws, finger = null, id = Math.random().toString(36).slice(2);
+try { id = sessionStorage.id || (sessionStorage.id = id); } catch {}
+const send = () => ws && ws.readyState === 1 && ws.send(JSON.stringify(st));
+const buzz = ms => navigator.vibrate && navigator.vibrate(ms);
+function connect() {
+  ws = new WebSocket(`ws://${location.hostname}:${+location.port + 1}`);
+  ws.onopen = () => ws.send(JSON.stringify({join: 1, id, name: $('#nick').value, team: +$('#team').value}));
+  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.buzz) buzz(m.buzz); };
+  ws.onclose = () => { $('#msg').textContent = 'Reconnecting…'; setTimeout(connect, 1000); };
+}
+$('form').onsubmit = e => { e.preventDefault(); document.activeElement.blur(); $('form').style.display = 'none'; $('#pad').style.display = 'flex'; buzz(30); connect(); };
+const stick = $('#stick');
+function set(x, y) { st.x = x; st.y = y; $('#nub').style.transform = `translate(${x * 75}%,${y * 75}%)`; send(); }
+function move(e) {
+  if (e.pointerId !== finger) return;
+  const r = stick.getBoundingClientRect(), a = (e.clientX - r.left) / r.width * 2 - 1, b = (e.clientY - r.top) / r.height * 2 - 1, l = Math.max(1, Math.hypot(a, b));
+  set(a / l, b / l);
+}
+stick.onpointerdown = e => { finger = e.pointerId; stick.setPointerCapture(finger); move(e); };
+stick.onpointermove = move;
+stick.onpointerup = stick.onpointercancel = e => { if (e.pointerId === finger) { finger = null; set(0, 0); } };
+for (const k of ['boost', 'jump', 'rel']) {
+  const el = $('#' + k), name = k === 'rel' ? 'release' : k;
+  el.onpointerdown = e => { el.setPointerCapture(e.pointerId); el.classList.add('on'); st[name] = true; buzz(12); send(); };
+  el.onpointerup = el.onpointercancel = () => { el.classList.remove('on'); st[name] = false; send(); };
+}
+document.addEventListener('contextmenu', e => e.preventDefault());
+</script>

@@ -18,3 +18,10 @@
 - Bigger stadium: end stands, roof, hanging scoreboard, ad boards, corner floodlight towers, open sky
 - Z cycles wide / follow / low camera
 - Damage: ramming hurts, cars smoke below half health, explode at zero and respawn after 3 s; health bars
+
+## Update 05
+- Phones join the Godot game directly (HTTP 8080 + WebSocket 8081, no Rust server); 8 or more players
+- Bigger pitch (64 x 40) and cleaner arena: LED boards, no crowd
+- Real car crashes (bounce, stun, damage); a hit on the carrier drops the ball by physics
+- Ball is caught only by the spikes; elsewhere it bounces off
+- Zoom slider in menu, Z toggles wide/follow, low camera removed
