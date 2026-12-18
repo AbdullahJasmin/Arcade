@@ -25,3 +25,11 @@
 - Real car crashes (bounce, stun, damage); a hit on the carrier drops the ball by physics
 - Ball is caught only by the spikes; elsewhere it bounces off
 - Zoom slider in menu, Z toggles wide/follow, low camera removed
+
+## Update 06
+- Glass-cube arena with neon frame, dim animated crowd, team-tinted pitch and goal zones
+- Boost meter (starts at 33), big and small boost pads, meter shown on phones
+- QR code and improved two-panel menu (match length, lighting, volume, music)
+- Synthesised car, boost, crash, catch, goal and pickup sounds; crowd ambience
+- Optional music: drop music.ogg or music.mp3 into godot/audio/
+- Windows/macOS export presets and a GitHub Actions export workflow (untested)

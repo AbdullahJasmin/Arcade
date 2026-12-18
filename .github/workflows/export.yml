@@ -1,0 +1,20 @@
+name: export-godot
+on: [push, workflow_dispatch]
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.7.2
+          use-dotnet: false
+          include-templates: true
+      - run: mkdir -p build/windows build/macos
+      - run: godot --headless --path godot --import
+      - run: godot --headless --path godot --export-release "Windows" ../build/windows/SpikeBall.exe
+      - run: godot --headless --path godot --export-release "macOS" ../build/macos/SpikeBall.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spikeball
+          path: build/

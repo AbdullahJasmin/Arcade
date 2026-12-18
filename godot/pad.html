@@ -18,7 +18,7 @@ form{flex-direction:column}input,button,select{font:inherit;padding:14px;border-
 <form><input id="nick" placeholder="Your name" maxlength="10" required>
 <select id="team"><option value="0">Red team</option><option value="1">Blue team</option></select><button>Join</button></form>
 <div id="pad"><div id="stick"><div id="nub"></div></div>
-<div id="btns"><div id="row"><div class="b" id="rel">RELEASE</div><div class="b" id="jump">JUMP</div></div><div class="b" id="boost">BOOST</div></div></div>
+<div id="btns"><div id="row"><div class="b" id="rel">RELEASE</div><div class="b" id="jump">JUMP</div></div><div class="b" id="boost"><span id="bm">BOOST</span></div></div></div>
 <script>
 const $ = s => document.querySelector(s), st = {x: 0, y: 0, boost: false, jump: false, release: false};
 let ws, finger = null, id = Math.random().toString(36).slice(2);
@@ -28,7 +28,14 @@ const buzz = ms => navigator.vibrate && navigator.vibrate(ms);
 function connect() {
   ws = new WebSocket(`ws://${location.hostname}:${+location.port + 1}`);
   ws.onopen = () => ws.send(JSON.stringify({join: 1, id, name: $('#nick').value, team: +$('#team').value}));
-  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.buzz) buzz(m.buzz); };
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.buzz) buzz(m.buzz);
+    if (m.meter !== undefined) {
+      $('#bm').textContent = 'BOOST ' + m.meter;
+      $('#boost').style.background = `conic-gradient(#ffd84d ${m.meter * 3.6}deg, #6b5d1f 0)`;
+    }
+  };
   ws.onclose = () => { $('#msg').textContent = 'Reconnecting…'; setTimeout(connect, 1000); };
 }
 $('form').onsubmit = e => { e.preventDefault(); document.activeElement.blur(); $('form').style.display = 'none'; $('#pad').style.display = 'flex'; buzz(30); connect(); };

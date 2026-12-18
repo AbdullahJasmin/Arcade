@@ -6,7 +6,10 @@ const HZ := 20.0   # half width
 const GW := 6.0    # half width of goal mouth
 const GH := 4.5
 const SPEED := 14.0
-const BOOST := 32.0
+const BOOSTSPEED := 30.0
+const BOOST_MAX := 100.0
+const CEIL := 16.0
+const QR := preload("res://qr.gd")
 const RED := Color("ff4d61")
 const BLUE := Color("2fb4ff")
 const KB := [[KEY_W, KEY_S, KEY_A, KEY_D, KEY_SPACE, KEY_SHIFT, KEY_E], [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_ENTER, KEY_PERIOD, KEY_SLASH]]
@@ -25,7 +28,7 @@ var spike_rush := true
 var score_label: Label
 var banner: Label
 var info: Label
-var menu: PanelContainer
+var menu: Control
 var env: Environment
 var sun: DirectionalLight3D
 var mode_pick: OptionButton
@@ -39,6 +42,13 @@ var look := Vector3.ZERO
 var clock := 0.0
 var boards := []
 var address := ""
+var pads := []
+var meter_t := 0.0
+var lobby_box: VBoxContainer
+var qr_rect: TextureRect
+var addr_label: Label
+var len_pick: OptionButton
+var music_player: AudioStreamPlayer
 
 func mat(col: Color, glow := 0.0, rough := 0.6) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -100,6 +110,9 @@ func _ready():
 		info.text = "Phones: open http://%s:8080" % address
 	else:
 		info.text = "Could not open ports 8080/8081 (is another copy running?)"
+	refresh_qr()
+	make_pads()
+	start_audio()
 	kickoff()
 	if "--shot" in OS.get_cmdline_user_args():
 		screenshot()
@@ -116,72 +129,6 @@ func line(a: Vector2, b: Vector2):
 	var d := (b - a).abs() + Vector2(0.2, 0.2)
 	box(self, Vector3(d.x, 0.04, d.y), Vector3(c.x, 0.02, c.y), mat(Color("eefff4"), 0.2))
 
-func build_arena():
-	var world := WorldEnvironment.new()
-	env = Environment.new()
-	world.environment = env
-	env.glow_enabled = true
-	add_child(world)
-	sun = DirectionalLight3D.new()
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 140
-	add_child(sun)
-	cam = Camera3D.new()
-	cam.fov = 48
-	cam.far = 600
-	add_child(cam)
-	cam.look_at_from_position(Vector3(0, 40, 44), Vector3(0, -1, 2))
-	for i in 16:
-		var w := 2.0 * HX / 16.0
-		var g := StandardMaterial3D.new()
-		g.albedo_color = Color("a9d99a") if i % 2 else Color("86c277")
-		g.albedo_texture = load("res://assets/grass.jpg")
-		g.roughness = 0.95
-		g.uv1_triplanar = true
-		g.uv1_world_triplanar = true
-		g.uv1_scale = Vector3.ONE * 0.18
-		box(self, Vector3(w, 0.4, HZ * 2), Vector3(-HX + w / 2 + i * w, -0.2, 0), g)
-	box(self, Vector3(600, 0.2, 600), Vector3(0, -0.5, 0), mat(Color("15182e"), 0, 0.9))
-	line(Vector2(-HX, -HZ), Vector2(HX, -HZ))
-	line(Vector2(-HX, HZ), Vector2(HX, HZ))
-	line(Vector2(0, -HZ), Vector2(0, HZ))
-	for s in [-1.0, 1.0]:
-		line(Vector2(s * HX, -HZ), Vector2(s * HX, HZ))
-		line(Vector2(s * (HX - 9), -12), Vector2(s * (HX - 9), 12))
-		line(Vector2(s * (HX - 9), -12), Vector2(s * HX, -12))
-		line(Vector2(s * (HX - 9), 12), Vector2(s * HX, 12))
-		line(Vector2(s * (HX - 3.5), -7), Vector2(s * (HX - 3.5), 7))
-	var ring := TorusMesh.new()
-	ring.inner_radius = 4.9
-	ring.outer_radius = 5.1
-	part(self, ring, Vector3(0, 0.02, 0), mat(Color("eefff4"), 0.2)).scale.y = 0.1
-	# Glass walls and LED advertising boards all round
-	var glass := mat(Color(0.5, 0.7, 1, 0.15))
-	for z in [-HZ - 0.1, HZ + 0.1]:
-		box(self, Vector3(HX * 2, 1.4, 0.2), Vector3(0, 0.7, z), glass)
-	for s in [-1.0, 1.0]:
-		for z in [-(HZ + GW) / 2, (HZ + GW) / 2]:
-			box(self, Vector3(0.2, 1.4, HZ - GW), Vector3(s * (HX + 0.1), 0.7, z), glass)
-	var names := ["ARCADE", "SPIKE BALL", "TURBO", "GOOOAL"]
-	for i in 16:
-		var x := -HX + 2.0 + i * 4.0
-		for z in [-HZ - 0.9, HZ + 0.9]:
-			var bm := mat(Color("2a3070"), 1.2)
-			box(self, Vector3(3.8, 0.8, 0.15), Vector3(x, 0.4, z), bm)
-			boards.append(bm)
-		label(self, names[i % 4], Vector3(x, 0.4, -HZ - 0.8), 56, Color("ffffff"))
-	for s in [-1.0, 1.0]:
-		var col: Color = RED if s < 0 else BLUE
-		var neon := mat(col, 2.5)
-		for z in [-GW, GW]:
-			box(self, Vector3(0.3, GH, 0.3), Vector3(s * HX, GH / 2, z), neon)
-		box(self, Vector3(0.3, 0.3, GW * 2), Vector3(s * HX, GH, 0), neon)
-		box(self, Vector3(3.0, GH, GW * 2), Vector3(s * (HX + 1.6), GH / 2, 0), mat(Color(col, 0.2)))
-		for z in [-HZ + 5, HZ - 5]:
-			var bm := mat(Color("2a3070"), 1.2)
-			box(self, Vector3(0.15, 0.8, 8.0), Vector3(s * (HX + 0.9), 0.4, z), bm)
-			boards.append(bm)
-
 func set_sky(i: int):
 	var night := i == 0
 	var sky := PanoramaSkyMaterial.new()
@@ -190,7 +137,7 @@ func set_sky(i: int):
 	env.sky.sky_material = sky
 	env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 1.2 if night else 0.9
+	env.ambient_light_energy = 0.8 if night else 0.8
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.ssao_enabled = true
@@ -214,44 +161,6 @@ func option(parent: Node, title: String, items: Array, chosen := 0) -> OptionBut
 	row.add_child(o)
 	parent.add_child(row)
 	return o
-
-func make_menu():
-	var layer := CanvasLayer.new()
-	add_child(layer)
-	menu = PanelContainer.new()
-	menu.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	menu.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	menu.grow_vertical = Control.GROW_DIRECTION_BOTH
-	layer.add_child(menu)
-	var list := VBoxContainer.new()
-	list.add_theme_constant_override("separation", 14)
-	menu.add_child(list)
-	var head := Label.new()
-	head.text = "Phones join at the address in the top left corner"
-	list.add_child(head)
-	mode_pick = option(list, "Game mode", ["Spike Rush", "Classic soccer"])
-	sky_pick = option(list, "Lighting", ["Night", "Sunset"])
-	sky_pick.item_selected.connect(set_sky)
-	kb_pick = option(list, "Keyboard players", ["0", "1 (WASD)", "2 (WASD + arrows)"], 2)
-	team_picks = [option(list, "Keyboard P1 team", ["Red", "Blue"], 0), option(list, "Keyboard P2 team", ["Red", "Blue"], 1)]
-	var zrow := HBoxContainer.new()
-	var zl := Label.new()
-	zl.text = "Camera zoom"
-	zl.custom_minimum_size.x = 220
-	zrow.add_child(zl)
-	var slider := HSlider.new()
-	slider.min_value = 0.5
-	slider.max_value = 2.0
-	slider.step = 0.05
-	slider.value = zoom
-	slider.custom_minimum_size.x = 220
-	slider.value_changed.connect(func(v): zoom = v)
-	zrow.add_child(slider)
-	list.add_child(zrow)
-	var start := Button.new()
-	start.text = "Start match"
-	start.pressed.connect(start_match)
-	list.add_child(start)
 
 func make_hud():
 	var layer := CanvasLayer.new()
@@ -277,20 +186,6 @@ func make_hud():
 	hint.position = Vector2(16, 690)
 	layer.add_child(hint)
 
-func start_match():
-	spike_rush = mode_pick.selected == 0
-	for c in cars.filter(func(o): return o.id == ""):
-		remove_car(c)
-	for i in kb_pick.selected:
-		add_car("", "P%d" % (i + 1), team_picks[i].selected, i)
-	score = [0, 0]
-	time_left = 180.0
-	pause = 0.0
-	banner.text = ""
-	menu.hide()
-	kickoff()
-
-# ---------- cars ----------
 func add_car(id: String, player_name: String, team: int, kb := -1) -> Dictionary:
 	var n := Node3D.new()
 	add_child(n)
@@ -346,10 +241,32 @@ func add_car(id: String, player_name: String, team: int, kb := -1) -> Dictionary
 	quad.material = bm
 	bar.mesh = quad
 	add_child(bar)
+	var eng := AudioStreamPlayer3D.new()
+	eng.stream = loop_stream("engine")
+	eng.unit_size = 14.0
+	eng.max_distance = 120.0
+	n.add_child(eng)
+	eng.play()
+	var bsnd := AudioStreamPlayer3D.new()
+	bsnd.stream = loop_stream("boost")
+	bsnd.unit_size = 14.0
+	bsnd.volume_db = -8.0
+	n.add_child(bsnd)
+	var bbar := MeshInstance3D.new()
+	var bq := QuadMesh.new()
+	bq.size = Vector2(1.8, 0.1)
+	var bbm := StandardMaterial3D.new()
+	bbm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bbm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	bbm.billboard_keep_scale = true
+	bbm.albedo_color = Color("ffb340")
+	bq.material = bbm
+	bbar.mesh = bq
+	add_child(bbar)
 	var tag := label(self, player_name, Vector3.ZERO, 56, Color.WHITE)
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	var c := {"uid": next_uid, "id": id, "name": player_name, "kb": kb, "team": team, "node": n, "spikes": spikes, "flame": flame, "smoke": smoke, "bar": bar, "tag": tag,
-		"vel": Vector3.ZERO, "vy": 0.0, "cool": 0.0, "no_catch": 0.0, "hit": 0.0, "stun": 0.0, "hp": 100.0, "dead": false, "respawn": 0.0,
+		"vel": Vector3.ZERO, "vy": 0.0, "cool": 0.0, "no_catch": 0.0, "hit": 0.0, "stun": 0.0, "boost": 33.0, "boosting": false, "engine": eng, "bsnd": bsnd, "bbar": bbar, "hp": 100.0, "dead": false, "respawn": 0.0,
 		"input": {"x": 0.0, "z": 0.0, "boost": false, "jump": false, "release": false}}
 	next_uid += 1
 	tint(c, RED if team == 0 else BLUE)
@@ -369,7 +286,7 @@ func tint(c: Dictionary, col: Color):
 func remove_car(c: Dictionary):
 	if has_ball(c):
 		carrier = null
-	for k in ["node", "bar", "tag"]:
+	for k in ["node", "bar", "bbar", "tag"]:
 		c[k].queue_free()
 	cars.erase(c)
 
@@ -394,6 +311,7 @@ func spawn(c: Dictionary):
 	c.vel = Vector3.ZERO
 	c.vy = 0.0
 	c.hp = 100.0
+	c.boost = 33.0
 	c.dead = false
 	c.stun = 0.0
 	c.node.visible = true
@@ -404,11 +322,15 @@ func kickoff():
 	ball_vel = Vector3.ZERO
 	for c in cars:
 		spawn(c)
+	for p in pads:
+		p.t = 0.0
+		p.node.visible = true
 
 func on_join(id: String, player_name: String, team: int):
 	var c = find_car(id)
 	if c == null:
 		add_car(id, player_name, clampi(team, 0, 1))
+		refresh_lobby()
 	net.send(id, {"buzz": 40})
 
 func on_left(id: String):
@@ -508,6 +430,7 @@ func collide():
 			b.vel += n * j2
 			a.stun = 0.35
 			b.stun = 0.35
+			sfx("crash", a.node.position, clampf(-closing, 0.0, 30.0) * 0.3 - 6.0)
 			if a.team != b.team and a.hit <= 0.0 and b.hit <= 0.0:
 				hurt(a, maxf(-closing - 5.0, 0.0) * 3.0)
 				hurt(b, maxf(-closing - 5.0, 0.0) * 3.0)
@@ -548,28 +471,8 @@ func _physics_process(dt):
 		else:
 			drive(c, dt)
 	collide()
+	grab_pads(dt)
 	move_ball(dt)
-
-func drive(c: Dictionary, dt: float):
-	var n: Node3D = c.node
-	var inp: Dictionary = c.input
-	var dir := Vector3(inp.x, 0, inp.z).limit_length(1)
-	c.cool -= dt
-	c.hit -= dt
-	c.no_catch -= dt
-	c.stun -= dt
-	c.vel = c.vel.lerp(dir * SPEED, 1.0 - exp(-(6.0 if c.stun <= 0.0 else 1.0) * dt))
-	if inp.boost and c.cool <= 0 and c.stun <= 0:
-		c.vel = n.basis.x * BOOST
-		c.cool = 1.2
-	if dir.length() > 0.2 and c.stun <= 0.0:
-		n.rotation.y = lerp_angle(n.rotation.y, atan2(-dir.z, dir.x), 1.0 - exp(-10.0 * dt))
-	if inp.jump and n.position.y <= 0:
-		c.vy = 9.0
-	c.vy -= 24.0 * dt
-	n.position += (c.vel + Vector3(0, c.vy, 0)) * dt
-	n.position = n.position.clamp(Vector3(-HX + 2, 0, -HZ + 1.6), Vector3(HX - 2, 8, HZ - 1.6))
-	c.flame.emitting = c.cool > 0.8
 
 func move_ball(dt: float):
 	if carrier != null:
@@ -585,6 +488,9 @@ func move_ball(dt: float):
 		ball_vel.x *= 1.0 - 0.4 * dt
 		ball_vel.z *= 1.0 - 0.4 * dt
 		ball.position += ball_vel * dt
+		if ball.position.y > CEIL - 0.6:
+			ball.position.y = CEIL - 0.6
+			ball_vel.y = -absf(ball_vel.y) * 0.6
 		ball.rotate_z(-ball_vel.x * dt)
 		ball.rotate_x(ball_vel.z * dt)
 		if ball.position.y < 0.6:
@@ -602,6 +508,7 @@ func move_ball(dt: float):
 				carrier = c
 				held = 0.0
 				buzz(c, 60)
+				sfx("catch", c.node.position, 0.0)
 				break
 			# Anywhere else on the car the ball just bounces off
 			for off in [-0.9, 0.9]:
@@ -616,28 +523,13 @@ func move_ball(dt: float):
 			var team := 0 if ball.position.x > 0 else 1
 			score[team] += 1
 			banner.text = "GOAL!"
+			sfx("goal", Vector3.ZERO, 6.0)
 			pause = 2.0
 			fire(Vector3(signf(ball.position.x) * HX, 3, 0), RED if team == 0 else BLUE)
 			carrier = null
 		elif carrier == null:
 			ball.position.x = signf(ball.position.x) * (HX - 0.6)
 			ball_vel.x = -ball_vel.x
-
-func _process(dt):
-	clock += dt
-	for i in boards.size():
-		boards[i].emission = Color.from_hsv(fmod(clock * 0.05 + i * 0.015, 1.0), 0.55, 1.0)
-	for c in cars:
-		var near: bool = c.node.position.distance_to(ball.position) < 5.0
-		c.spikes.scale.x = lerpf(c.spikes.scale.x, 1.0 if (spike_rush and (near or has_ball(c))) else 0.12, 1.0 - exp(-14.0 * dt))
-		c.smoke.emitting = c.hp < 50.0 and not c.dead
-		c.bar.visible = not c.dead
-		c.tag.visible = not c.dead
-		c.bar.position = c.node.position + Vector3(0, 2.9, 0)
-		c.tag.position = c.node.position + Vector3(0, 3.5, 0)
-		c.bar.scale.x = maxf(c.hp, 1.0) / 100.0
-		c.bar.mesh.material.albedo_color = Color("ff4d4d").lerp(Color("5dff8a"), c.hp / 100.0)
-	cam_update(dt)
 
 func cam_update(dt: float):
 	var want := Vector3(0, 58, 62)
@@ -682,3 +574,394 @@ func screenshot():
 		await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png("/tmp/shot.png")
 	get_tree().quit()
+
+# ---------- arena ----------
+func crowd_mat(c1: Color, c2: Color) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+uniform vec3 c1;
+uniform vec3 c2;
+varying vec3 wp;
+float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec2 p = vec2(wp.x + wp.z, wp.y * 1.6) * 1.8;
+	vec2 g = floor(p);
+	vec2 f = fract(p);
+	float r = h(g);
+	vec3 col = mix(c1, c2, step(0.5, h(g + 7.0)));
+	float body = smoothstep(0.5, 0.18, length(f - vec2(0.5, 0.42)));
+	float pulse = 0.75 + 0.25 * sin(TIME * 3.0 + r * 40.0);
+	ALBEDO = vec3(0.025) + col * body * (0.15 + 0.35 * r);
+	EMISSION = col * body * 0.35 * pulse;
+	ROUGHNESS = 1.0;
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("c1", Vector3(c1.r, c1.g, c1.b))
+	m.set_shader_parameter("c2", Vector3(c2.r, c2.g, c2.b))
+	return m
+
+func no_shadow(n: MeshInstance3D) -> MeshInstance3D:
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return n
+
+func build_arena():
+	var world := WorldEnvironment.new()
+	env = Environment.new()
+	world.environment = env
+	env.glow_enabled = true
+	add_child(world)
+	sun = DirectionalLight3D.new()
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 140
+	add_child(sun)
+	cam = Camera3D.new()
+	cam.fov = 48
+	cam.far = 600
+	add_child(cam)
+	cam.look_at_from_position(Vector3(0, 40, 44), Vector3(0, -1, 2))
+	# Bold mowing stripes, each half tinted towards its team
+	for i in 12:
+		var w := 2.0 * HX / 12.0
+		var g := StandardMaterial3D.new()
+		g.albedo_color = (Color("b9e6a8") if i % 2 else Color("6aa85c")).lerp(RED if i < 6 else BLUE, 0.16)
+		g.albedo_texture = load("res://assets/grass.jpg")
+		g.roughness = 0.9
+		g.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		g.uv1_triplanar = true
+		g.uv1_world_triplanar = true
+		g.uv1_scale = Vector3.ONE * 0.18
+		box(self, Vector3(w, 0.4, HZ * 2), Vector3(-HX + w / 2 + i * w, -0.2, 0), g)
+	box(self, Vector3(600, 0.2, 600), Vector3(0, -0.5, 0), mat(Color("0d1024"), 0, 0.9))
+	for s in [-1.0, 1.0]:
+		var zone := RED if s < 0 else BLUE
+		box(self, Vector3(9, 0.03, 24), Vector3(s * (HX - 4.5), 0.03, 0), mat(Color(zone, 0.5), 0.6))
+	line(Vector2(-HX, -HZ), Vector2(HX, -HZ))
+	line(Vector2(-HX, HZ), Vector2(HX, HZ))
+	line(Vector2(0, -HZ), Vector2(0, HZ))
+	for s in [-1.0, 1.0]:
+		line(Vector2(s * HX, -HZ), Vector2(s * HX, HZ))
+		line(Vector2(s * (HX - 9), -12), Vector2(s * (HX - 9), 12))
+		line(Vector2(s * (HX - 9), -12), Vector2(s * HX, -12))
+		line(Vector2(s * (HX - 9), 12), Vector2(s * HX, 12))
+	var ring := TorusMesh.new()
+	ring.inner_radius = 4.9
+	ring.outer_radius = 5.1
+	part(self, ring, Vector3(0, 0.02, 0), mat(Color("eefff4"), 0.2)).scale.y = 0.1
+	# Glass cube: walls, neon frame and open goals
+	var glass := mat(Color(0.55, 0.75, 1.0, 0.07), 0.0, 0.05)
+	for z in [-HZ - 0.1, HZ + 0.1]:
+		no_shadow(box(self, Vector3(HX * 2, CEIL, 0.2), Vector3(0, CEIL / 2, z), glass))
+	for s in [-1.0, 1.0]:
+		for z in [-(HZ + GW) / 2, (HZ + GW) / 2]:
+			no_shadow(box(self, Vector3(0.2, CEIL, HZ - GW), Vector3(s * (HX + 0.1), CEIL / 2, z), glass))
+		no_shadow(box(self, Vector3(0.2, CEIL - GH, GW * 2), Vector3(s * (HX + 0.1), GH + (CEIL - GH) / 2, 0), glass))
+		var col: Color = RED if s < 0 else BLUE
+		var neon := mat(col, 2.5)
+		for z in [-GW, GW]:
+			box(self, Vector3(0.3, GH, 0.3), Vector3(s * HX, GH / 2, z), neon)
+		box(self, Vector3(0.3, 0.3, GW * 2), Vector3(s * HX, GH, 0), neon)
+		box(self, Vector3(3.0, GH, GW * 2), Vector3(s * (HX + 1.6), GH / 2, 0), mat(Color(col, 0.2)))
+		no_shadow(box(self, Vector3(0.3, 0.3, HZ * 2), Vector3(s * HX, CEIL, 0), neon))
+		no_shadow(box(self, Vector3(HX, 0.3, 0.3), Vector3(s * HX / 2, CEIL, -HZ), neon))
+		no_shadow(box(self, Vector3(HX, 0.3, 0.3), Vector3(s * HX / 2, CEIL, HZ), neon))
+		for z in [-HZ, HZ]:
+			no_shadow(box(self, Vector3(0.4, CEIL, 0.4), Vector3(s * HX, CEIL / 2, z), mat(Color("2a3070"), 0.6)))
+	# LED boards along the walls
+	var names := ["ARCADE", "SPIKE BALL", "TURBO", "GOOOAL"]
+	for i in 16:
+		var x := -HX + 2.0 + i * 4.0
+		for z in [-HZ - 0.9, HZ + 0.9]:
+			var bm := mat(Color("2a3070"), 1.2)
+			box(self, Vector3(3.8, 0.8, 0.15), Vector3(x, 0.4, z), bm)
+			boards.append(bm)
+		label(self, names[i % 4], Vector3(x, 0.4, -HZ - 0.8), 56, Color.WHITE)
+	# Dim crowd on three sides (the camera side stays open)
+	var crowd := crowd_mat(Color("ffb35c"), Color("8fb4ff"))
+	for t in 9:
+		var y := 0.6 + t * 1.3
+		box(self, Vector3(HX * 2 + 30, 1.3, 2.0), Vector3(0, y, -(HZ + 4.0 + t * 2.0)), crowd)
+		for s in [-1.0, 1.0]:
+			box(self, Vector3(2.0, 1.3, HZ * 2 + 8 + t * 4.0), Vector3(s * (HX + 6.0 + t * 2.0), y, 0), crowd)
+	box(self, Vector3(HX * 2 + 40, 24, 0.5), Vector3(0, 12, -(HZ + 4.0 + 9 * 2.0 + 1.0)), mat(Color("070914")))
+	for i in 6:
+		box(self, Vector3(6, 9, 0.2), Vector3(-30 + i * 12, 13, -(HZ + 4.0 + 9 * 2.0 + 0.5)), mat(RED if i % 2 == 0 else BLUE, 0.6))
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var sp := SpotLight3D.new()
+			sp.spot_range = 70
+			sp.spot_angle = 24
+			sp.light_energy = 12
+			sp.light_volumetric_fog_energy = 0.5
+			sp.light_color = RED.lerp(Color.WHITE, 0.6) if sx < 0 else BLUE.lerp(Color.WHITE, 0.6)
+			add_child(sp)
+			sp.look_at_from_position(Vector3(sx * (HX - 6), CEIL + 8, sz * (HZ - 4)), Vector3(sx * 6, 0, 0))
+
+# ---------- boost pickups ----------
+func make_pads():
+	var spots := []
+	for s in [-1.0, 1.0]:
+		for z in [-1.0, 1.0]:
+			spots.append([Vector3(s * (HX - 5), 0.05, z * (HZ - 5)), true])
+	spots.append([Vector3(0, 0.05, -(HZ - 4)), true])
+	spots.append([Vector3(0, 0.05, HZ - 4), true])
+	for x in [-24.0, -12.0, 0.0, 12.0, 24.0]:
+		for z in [-9.0, 0.0, 9.0]:
+			var p := Vector3(x, 0.05, z)
+			if spots.all(func(o): return o[0].distance_to(p) > 4.5):
+				spots.append([p, false])
+	for sp in spots:
+		var n := Node3D.new()
+		n.position = sp[0]
+		add_child(n)
+		var r: float = 1.4 if sp[1] else 0.65
+		var col := Color("ffb340") if sp[1] else Color("7ee8ff")
+		part(n, cyl(r, r, 0.12), Vector3.ZERO, mat(col, 2.0))
+		part(n, cyl(r * 0.35, r * 0.35, 1.2 if sp[1] else 0.7), Vector3(0, 0.6, 0), mat(Color(col, 0.5), 1.5))
+		pads.append({"node": n, "big": sp[1], "t": 0.0})
+
+func grab_pads(dt: float):
+	for p in pads:
+		if p.t > 0.0:
+			p.t -= dt
+			p.node.visible = p.t <= 0.0
+			continue
+		for c in cars:
+			if c.dead or c.boost >= BOOST_MAX:
+				continue
+			var d: Vector3 = c.node.position - p.node.position
+			d.y = 0.0
+			if d.length() < (2.4 if p.big else 1.8):
+				c.boost = minf(BOOST_MAX, c.boost + (100.0 if p.big else 12.0))
+				p.t = 8.0 if p.big else 4.0
+				p.node.visible = false
+				sfx("pickup", p.node.position, -2.0)
+				buzz(c, 25)
+				break
+
+# ---------- audio ----------
+func loop_stream(snd: String) -> AudioStreamWAV:
+	var s: AudioStreamWAV = load("res://audio/%s.wav" % snd).duplicate()
+	s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	s.loop_begin = 0
+	s.loop_end = int(s.get_length() * s.mix_rate)
+	return s
+
+func sfx(snd: String, pos: Vector3, db := 0.0):
+	var p := AudioStreamPlayer3D.new()
+	p.stream = load("res://audio/%s.wav" % snd)
+	p.volume_db = db
+	p.unit_size = 20.0
+	p.position = pos
+	add_child(p)
+	p.play()
+	p.finished.connect(p.queue_free)
+
+func start_audio():
+	var amb := AudioStreamPlayer.new()
+	amb.stream = loop_stream("crowd")
+	amb.volume_db = -20.0
+	add_child(amb)
+	amb.play()
+	# Optional background track: drop music.ogg (or .mp3) into godot/audio/
+	for ext in ["ogg", "mp3"]:
+		var path := "res://audio/music.%s" % ext
+		if ResourceLoader.exists(path):
+			var st = load(path)
+			st.loop = true
+			music_player = AudioStreamPlayer.new()
+			music_player.stream = st
+			music_player.volume_db = -10.0
+			add_child(music_player)
+			music_player.play()
+
+# ---------- menu ----------
+func panel() -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("141836", 0.94)
+	sb.set_corner_radius_all(20)
+	sb.set_border_width_all(2)
+	sb.border_color = Color("3d4590")
+	sb.set_content_margin_all(26)
+	p.add_theme_stylebox_override("panel", sb)
+	return p
+
+func heading(text: String, size: int, col: Color) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
+	return l
+
+func slider_row(parent: Node, title: String, lo: float, hi: float, value: float, on_change: Callable):
+	var row := HBoxContainer.new()
+	var l := Label.new()
+	l.text = title
+	l.custom_minimum_size.x = 220
+	row.add_child(l)
+	var sl := HSlider.new()
+	sl.min_value = lo
+	sl.max_value = hi
+	sl.step = 0.05
+	sl.value = value
+	sl.custom_minimum_size.x = 220
+	sl.value_changed.connect(on_change)
+	row.add_child(sl)
+	parent.add_child(row)
+
+func make_menu():
+	var layer := CanvasLayer.new()
+	layer.layer = 10
+	add_child(layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.03, 0.09, 0.6)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dim)
+	menu = dim
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.add_child(center)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 28)
+	center.add_child(row)
+	var jp := panel()
+	row.add_child(jp)
+	var jl := VBoxContainer.new()
+	jl.add_theme_constant_override("separation", 12)
+	jp.add_child(jl)
+	jl.add_child(heading("JOIN WITH YOUR PHONE", 26, Color("ffd84d")))
+	qr_rect = TextureRect.new()
+	qr_rect.custom_minimum_size = Vector2(300, 300)
+	qr_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	qr_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	qr_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	jl.add_child(qr_rect)
+	addr_label = heading("", 20, Color.WHITE)
+	jl.add_child(addr_label)
+	jl.add_child(heading("Players", 22, Color("8fd8ff")))
+	lobby_box = VBoxContainer.new()
+	lobby_box.custom_minimum_size = Vector2(0, 130)
+	jl.add_child(lobby_box)
+	var mp := panel()
+	row.add_child(mp)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 12)
+	mp.add_child(list)
+	list.add_child(heading("SPIKE BALL", 44, Color("ffd84d")))
+	mode_pick = option(list, "Game mode", ["Spike Rush", "Classic soccer"])
+	len_pick = option(list, "Match length", ["1 minute", "3 minutes", "5 minutes"], 1)
+	sky_pick = option(list, "Lighting", ["Night", "Sunset"])
+	sky_pick.item_selected.connect(set_sky)
+	kb_pick = option(list, "Keyboard players", ["0", "1 (WASD)", "2 (WASD + arrows)"], 0)
+	team_picks = [option(list, "Keyboard P1 team", ["Red", "Blue"], 0), option(list, "Keyboard P2 team", ["Red", "Blue"], 1)]
+	slider_row(list, "Camera zoom", 0.5, 2.0, zoom, func(v): zoom = v)
+	slider_row(list, "Volume", 0.0, 1.0, 0.8, func(v): AudioServer.set_bus_volume_db(0, linear_to_db(maxf(v, 0.001))))
+	slider_row(list, "Music", 0.0, 1.0, 0.5, func(v):
+		if music_player: music_player.volume_db = linear_to_db(maxf(v, 0.001)) - 6.0)
+	var start := Button.new()
+	start.text = "START MATCH"
+	start.custom_minimum_size = Vector2(0, 66)
+	start.add_theme_font_size_override("font_size", 28)
+	start.add_theme_color_override("font_color", Color("10132b"))
+	for st in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color("ffd84d") if st == "normal" else (Color("ffe680") if st == "hover" else Color("d9b72f"))
+		sb.set_corner_radius_all(14)
+		start.add_theme_stylebox_override(st, sb)
+	start.pressed.connect(start_match)
+	list.add_child(start)
+	list.add_child(heading("Esc returns to this menu", 16, Color("8c93c9")))
+
+func refresh_qr():
+	var url := "http://%s:8080" % address
+	qr_rect.texture = QR.texture(url, 8)
+	addr_label.text = url
+
+func refresh_lobby():
+	for ch in lobby_box.get_children():
+		ch.queue_free()
+	for c in cars:
+		if c.id != "":
+			var l := Label.new()
+			l.text = "●  %s  (%s)" % [c.name, "Red" if c.team == 0 else "Blue"]
+			l.add_theme_color_override("font_color", RED if c.team == 0 else BLUE)
+			l.add_theme_font_size_override("font_size", 22)
+			lobby_box.add_child(l)
+
+func start_match():
+	spike_rush = mode_pick.selected == 0
+	for c in cars.filter(func(o): return o.id == ""):
+		remove_car(c)
+	for i in kb_pick.selected:
+		add_car("", "P%d" % (i + 1), team_picks[i].selected, i)
+	score = [0, 0]
+	time_left = [60.0, 180.0, 300.0][len_pick.selected]
+	pause = 0.0
+	banner.text = ""
+	menu.hide()
+	kickoff()
+
+# ---------- per-frame ----------
+func drive(c: Dictionary, dt: float):
+	var n: Node3D = c.node
+	var inp: Dictionary = c.input
+	var dir := Vector3(inp.x, 0, inp.z).limit_length(1)
+	c.hit -= dt
+	c.no_catch -= dt
+	c.stun -= dt
+	if dir.length() > 0.2 and c.stun <= 0.0:
+		n.rotation.y = lerp_angle(n.rotation.y, atan2(-dir.z, dir.x), 1.0 - exp(-10.0 * dt))
+	c.boosting = inp.boost and c.boost > 0.0 and c.stun <= 0.0
+	var target := dir * SPEED
+	var rate := 6.0 if c.stun <= 0.0 else 1.0
+	if c.boosting:
+		target = n.basis.x * BOOSTSPEED
+		rate = 3.0
+		c.boost = maxf(c.boost - 33.0 * dt, 0.0)
+	c.vel = c.vel.lerp(target, 1.0 - exp(-rate * dt))
+	if inp.jump and n.position.y <= 0:
+		c.vy = 9.0
+	c.vy -= 24.0 * dt
+	n.position += (c.vel + Vector3(0, c.vy, 0)) * dt
+	n.position = n.position.clamp(Vector3(-HX + 2, 0, -HZ + 1.6), Vector3(HX - 2, 8, HZ - 1.6))
+	c.flame.emitting = c.boosting
+
+func _process(dt):
+	clock += dt
+	meter_t -= dt
+	for i in boards.size():
+		boards[i].emission = Color.from_hsv(fmod(clock * 0.05 + i * 0.015, 1.0), 0.55, 1.0)
+	for c in cars:
+		var speed: float = c.vel.length()
+		var live: bool = not c.dead and not menu.visible
+		c.engine.pitch_scale = 0.7 + speed / SPEED * 0.9 + (0.4 if c.boosting else 0.0)
+		c.engine.volume_db = (-10.0 + minf(speed, 14.0) * 0.25) if live else -80.0
+		if c.boosting and live:
+			if not c.bsnd.playing:
+				c.bsnd.play()
+		elif c.bsnd.playing:
+			c.bsnd.stop()
+		var near: bool = c.node.position.distance_to(ball.position) < 5.0
+		c.spikes.scale.x = lerpf(c.spikes.scale.x, 1.0 if (spike_rush and (near or has_ball(c))) else 0.12, 1.0 - exp(-14.0 * dt))
+		c.smoke.emitting = c.hp < 50.0 and not c.dead
+		c.bar.visible = not c.dead
+		c.bbar.visible = not c.dead
+		c.tag.visible = not c.dead
+		c.bar.position = c.node.position + Vector3(0, 2.9, 0)
+		c.bbar.position = c.node.position + Vector3(0, 2.68, 0)
+		c.tag.position = c.node.position + Vector3(0, 3.5, 0)
+		c.bar.scale.x = maxf(c.hp, 1.0) / 100.0
+		c.bbar.scale.x = maxf(c.boost, 1.0) / 100.0
+		c.bar.mesh.material.albedo_color = Color("ff4d4d").lerp(Color("5dff8a"), c.hp / 100.0)
+		if meter_t <= 0.0 and c.id != "":
+			net.send(c.id, {"meter": int(c.boost)})
+	if meter_t <= 0.0:
+		meter_t = 0.1
+	for p in pads:
+		p.node.rotation.y += dt * (2.0 if p.big else 1.0)
+	cam_update(dt)
