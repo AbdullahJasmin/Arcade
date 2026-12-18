@@ -33,6 +33,7 @@ var clock := 0.0
 var cheer := 0.0
 var crowd := []
 var spots := []
+var board: Label3D
 
 func mat(col: Color, glow := 0.0, rough := 0.6) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -69,6 +70,7 @@ func cyl(r_top: float, r_bottom: float, h: float) -> CylinderMesh:
 
 func _ready():
 	build_stadium()
+	stadium_extras()
 	cars = [make_car(RED, 0, [KEY_W, KEY_S, KEY_A, KEY_D, KEY_SPACE, KEY_SHIFT, KEY_E]),
 		make_car(BLUE, 1, [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_ENTER, KEY_PERIOD, KEY_SLASH])]
 	make_ball()
@@ -125,7 +127,7 @@ func build_stadium():
 		box(self, Vector3(2.4, GH, GW * 2), Vector3(side * (HX + 1.3), GH / 2, 0), mat(Color(col, 0.22)))
 	# Stands and crowd behind the far wall
 	var colors := [RED, BLUE, Color("ffd84d"), Color("d7dbff")]
-	for row in 4:
+	for row in 7:
 		var z := -HZ - 1.5 - row * 1.4
 		box(self, Vector3(HX * 2 + 6, 0.8 + row * 0.9, 1.4), Vector3(0, 0.4 + row * 0.45 - 0.4, z), mat(Color("272c5c")))
 		for i in 60:
@@ -143,6 +145,53 @@ func build_stadium():
 	for x in [-HX - 3, HX + 3]:
 		box(self, Vector3(0.3, 9, 0.3), Vector3(x, 4.5, -HZ - 3), mat(Color("555b8a")))
 		box(self, Vector3(2.6, 1.2, 0.3), Vector3(x, 9, -HZ - 3), mat(Color("fff6cf"), 3.0))
+
+func label(parent: Node, text: String, pos: Vector3, size: int, col: Color) -> Label3D:
+	var l := Label3D.new()
+	l.text = text
+	l.font_size = size
+	l.pixel_size = 0.01
+	l.modulate = col
+	l.outline_size = 12
+	l.outline_modulate = Color("10132b")
+	l.position = pos
+	parent.add_child(l)
+	return l
+
+func end_stand(sgn: float):
+	var colors := [RED, BLUE, Color("ffd84d"), Color("d7dbff")]
+	for row in 6:
+		var x := sgn * (HX + 7.0 + row * 1.4)
+		var h := 0.6 + row * 0.95
+		box(self, Vector3(1.4, h, HZ * 2 + 12), Vector3(x, h / 2 - 0.4, 0), mat(Color("272c5c")))
+		for i in 44:
+			var fan := box(self, Vector3(0.35, 0.55, 0.35), Vector3(x, h - 0.12, -HZ - 5.0 + i * 0.78), mat(colors[(i * 5 + row * 3) % 4], 0.15))
+			crowd.append([fan, fan.position.y, i * 0.6 + row])
+
+func stadium_extras():
+	box(self, Vector3(400, 0.2, 400), Vector3(0, -0.6, 0), mat(Color("1b1e3a"), 0, 0.9))
+	end_stand(-1.0)
+	end_stand(1.0)
+	# Advertising boards around the far touchline
+	var ads := ["ARCADE", "SPIKE BALL", "TURBO", "GOOOAL", "PLAY"]
+	for i in 8:
+		var x := -HX + 2.6 + i * 5.2
+		box(self, Vector3(5.0, 0.9, 0.15), Vector3(x, 0.45, -HZ - 0.7), mat(Color("1d2150"), 0.4))
+		label(self, ads[i % 5], Vector3(x, 0.45, -HZ - 0.6), 64, Color("ffd84d") if i % 2 else Color("8fd8ff"))
+	# Back wall, roof and big screen
+	box(self, Vector3(HX * 2 + 16, 0.5, 11), Vector3(0, 12.5, -HZ - 7.0), mat(Color("2a2f63"), 0, 0.4))
+	box(self, Vector3(HX * 2 + 16, 0.12, 0.4), Vector3(0, 12.2, -HZ - 1.8), mat(Color("ffffff"), 3.0))
+	for x in [-HX - 8, HX + 8]:
+		box(self, Vector3(0.5, 12.5, 0.5), Vector3(x, 6.2, -HZ - 2.0), mat(Color("555b8a")))
+	for x in [-6.5, 6.5]:
+		box(self, Vector3(0.2, 3.0, 0.2), Vector3(x, 11.0, -HZ - 7.5), mat(Color("555b8a")))
+	box(self, Vector3(14, 4.0, 0.4), Vector3(0, 8.6, -HZ - 7.5), mat(Color("05060f"), 0, 0.2))
+	board = label(self, "", Vector3(0, 8.6, -HZ - 7.28), 120, Color("ffffff"))
+	# Corner floodlight towers
+	for x in [-HX - 5, HX + 5]:
+		for z in [-HZ - 4.0, HZ + 4.0]:
+			box(self, Vector3(0.35, 11, 0.35), Vector3(x, 5.5, z), mat(Color("555b8a")))
+			box(self, Vector3(3.0, 1.3, 0.3), Vector3(x, 11.4, z), mat(Color("fff6cf"), 3.5))
 
 func grass(col: Color) -> StandardMaterial3D:
 	var m := mat(col, 0, 0.95)
@@ -165,6 +214,9 @@ func set_sky(i: int):
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.ssao_enabled = true
 	env.glow_intensity = 0.6 if night else 0.3
+	env.volumetric_fog_enabled = true
+	env.volumetric_fog_density = 0.003
+	env.volumetric_fog_sky_affect = 0.2
 	sun.light_color = Color("b9c8ff") if night else Color("ffc08a")
 	sun.light_energy = 2.0 if night else 1.8
 	sun.rotation_degrees = Vector3(-55 if night else -28, 25 if night else 55, 0)
@@ -204,7 +256,7 @@ func make_menu():
 	start.pressed.connect(start_match)
 	list.add_child(start)
 	var tip := Label.new()
-	tip.text = "Esc: menu    Z: camera    +/- or wheel: zoom"
+	tip.text = "Esc: menu    Z: camera (wide / follow / low)    +/- or wheel: zoom"
 	list.add_child(tip)
 
 func start_match():
@@ -251,7 +303,33 @@ func make_car(col: Color, team: int, keys: Array) -> Dictionary:
 	flame.amount = 24
 	flame.emitting = false
 	n.add_child(flame)
-	var c := {"node": n, "spikes": spikes, "team": team, "keys": keys, "vel": Vector3.ZERO, "vy": 0.0, "cool": 0.0, "no_catch": 0.0, "flame": flame}
+	var smoke := CPUParticles3D.new()
+	var puff := SphereMesh.new()
+	puff.radius = 0.35
+	puff.height = 0.7
+	puff.material = mat(Color(0.15, 0.15, 0.15, 0.7))
+	smoke.mesh = puff
+	smoke.position = Vector3(1.2, 1.0, 0)
+	smoke.direction = Vector3.UP
+	smoke.spread = 15
+	smoke.gravity = Vector3.ZERO
+	smoke.initial_velocity_min = 1.5
+	smoke.initial_velocity_max = 2.5
+	smoke.lifetime = 1.2
+	smoke.amount = 14
+	smoke.emitting = false
+	n.add_child(smoke)
+	var bar := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.8, 0.16)
+	var bm := StandardMaterial3D.new()
+	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	bm.billboard_keep_scale = true
+	quad.material = bm
+	bar.mesh = quad
+	add_child(bar)
+	var c := {"node": n, "spikes": spikes, "team": team, "keys": keys, "vel": Vector3.ZERO, "vy": 0.0, "cool": 0.0, "no_catch": 0.0, "flame": flame, "hp": 100.0, "dead": false, "respawn": 0.0, "hit": 0.0, "smoke": smoke, "bar": bar}
 	tint(c, col)
 	return c
 
@@ -294,18 +372,54 @@ func make_hud():
 		if i == 0: score_label = l
 		else: banner = l
 
+func spawn(c: Dictionary):
+	var mates := cars.filter(func(o): return o.team == c.team)
+	var slot: int = mates.find(c)
+	var z: float = (slot - (mates.size() - 1) / 2.0) * 6.0
+	c.node.position = Vector3(-10 if c.team == 0 else 10, 0, z)
+	c.node.rotation.y = 0.0 if c.team == 0 else PI
+	c.vel = Vector3.ZERO
+	c.vy = 0.0
+	c.hp = 100.0
+	c.dead = false
+	c.node.visible = true
+
 func kickoff():
 	carrier = null
 	ball.position = Vector3(0, 0.6, 0)
 	ball_vel = Vector3.ZERO
 	for c in cars:
-		var mates := cars.filter(func(o): return o.team == c.team)
-		var slot: int = mates.find(c)
-		var z: float = (slot - (mates.size() - 1) / 2.0) * 6.0
-		c.node.position = Vector3(-10 if c.team == 0 else 10, 0, z)
-		c.node.rotation.y = 0.0 if c.team == 0 else PI
-		c.vel = Vector3.ZERO
-		c.vy = 0.0
+		spawn(c)
+
+func hurt(c: Dictionary, amount: float):
+	if amount <= 0.0:
+		return
+	c.hp -= amount
+	if c.hp <= 0.0:
+		c.dead = true
+		c.respawn = 3.0
+		c.node.visible = false
+		fire(c.node.position + Vector3(0, 1, 0), Color("ff9f1c"))
+		if carrier == c:
+			carrier = null
+			ball_vel = Vector3(0, 6, 0)
+
+func collide():
+	for i in cars.size():
+		for j in range(i + 1, cars.size()):
+			var a: Dictionary = cars[i]
+			var b: Dictionary = cars[j]
+			var gap: Vector3 = b.node.position - a.node.position
+			if a.dead or b.dead or gap.length() >= 2.8 or gap.length() < 0.01:
+				continue
+			var push := gap.normalized() * (2.8 - gap.length()) / 2.0
+			a.node.position -= push
+			b.node.position += push
+			if a.team != b.team and a.hit <= 0.0 and b.hit <= 0.0:
+				hurt(a, maxf(b.vel.length() - 7.0, 0.0) * 2.5)
+				hurt(b, maxf(a.vel.length() - 7.0, 0.0) * 2.5)
+				a.hit = 0.5
+				b.hit = 0.5
 
 func key(k: int) -> float:
 	return 1.0 if Input.is_physical_key_pressed(k) else 0.0
@@ -328,12 +442,13 @@ func _physics_process(dt):
 		return
 	time_left -= dt
 	for c in cars:
-		drive(c, dt)
-	var gap: Vector3 = cars[1].node.position - cars[0].node.position
-	if gap.length() < 2.8 and gap.length() > 0.01:
-		var push := gap.normalized() * (2.8 - gap.length()) / 2.0
-		cars[0].node.position -= push
-		cars[1].node.position += push
+		if c.dead:
+			c.respawn -= dt
+			if c.respawn <= 0.0:
+				spawn(c)
+		else:
+			drive(c, dt)
+	collide()
 	move_ball(dt)
 
 func drive(c: Dictionary, dt: float):
@@ -341,6 +456,7 @@ func drive(c: Dictionary, dt: float):
 	var k: Array = c.keys
 	var input := Vector3(key(k[3]) - key(k[2]), 0, key(k[1]) - key(k[0])).limit_length(1)
 	c.cool -= dt
+	c.hit -= dt
 	c.no_catch -= dt
 	c.vel = c.vel.lerp(input * 11.0, 1.0 - exp(-6.0 * dt))
 	if key(k[5]) > 0 and c.cool <= 0:
@@ -444,14 +560,25 @@ func _process(dt):
 		spots[i].look_at(Vector3(sin(clock * 0.6 + i * 2.0) * 14.0, 0, cos(clock * 0.45 + i * 2.0) * 7.0))
 	for c in cars:
 		c.spikes.scale.x = lerpf(c.spikes.scale.x, 1.0 if carrier == c else 0.12, 1.0 - exp(-14.0 * dt))
+	for c in cars:
+		c.smoke.emitting = c.hp < 50.0 and not c.dead
+		c.bar.visible = not c.dead
+		c.bar.position = c.node.position + Vector3(0, 2.9, 0)
+		c.bar.scale.x = maxf(c.hp, 1.0) / 100.0
+		c.bar.mesh.material.albedo_color = Color("ff4d4d").lerp(Color("5dff8a"), c.hp / 100.0)
+	if board:
+		board.text = "RED %d - %d BLUE" % [score[0], score[1]]
 	cam_update(dt)
 
 func cam_update(dt: float):
 	var want := Vector3(0, 24, 27)
 	var aim := Vector3(0, -1, 1)
-	if cam_mode == 1:
+	if cam_mode >= 1:
 		aim = Vector3(clampf(ball.position.x, -HX + 7, HX - 7), 0, clampf(ball.position.z, -HZ + 4, HZ - 4))
-		want = aim + Vector3(0, 10, 12) * zoom
+		want = aim + Vector3(0, 6.0, 16) * zoom
+	if cam_mode == 2:
+		want = aim + Vector3(0, 2.6, 13) * zoom
+		aim += Vector3(0, 6.5, 0)
 	var k := 1.0 - exp(-4.0 * dt)
 	cam.position = cam.position.lerp(want, k)
 	look = look.lerp(aim, k)
@@ -459,7 +586,7 @@ func cam_update(dt: float):
 
 func _unhandled_input(e):
 	if e is InputEventKey and e.pressed and not e.echo:
-		if e.keycode == KEY_Z: cam_mode = 1 - cam_mode
+		if e.keycode == KEY_Z: cam_mode = (cam_mode + 1) % 3
 		if e.keycode == KEY_EQUAL: zoom = maxf(zoom - 0.15, 0.6)
 		if e.keycode == KEY_MINUS: zoom = minf(zoom + 0.15, 1.8)
 	if e is InputEventMouseButton and e.pressed:
@@ -476,6 +603,8 @@ func screenshot():
 	ball.position = cars[0].node.position + cars[0].node.basis.x * 2.55 + Vector3(0, 0.85, 0)
 	cam_update(10.0)
 	cars[0].flame.emitting = true
+	cars[1].hp = 40.0
+	cam_mode = 2 if "--low" in OS.get_cmdline_user_args() else 1
 	carrier = cars[0]
 	score_label.text = "RED 0    3:00    0 BLUE"
 	for i in 30:

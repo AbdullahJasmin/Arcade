@@ -13,3 +13,8 @@
 - Ramming the car holding the ball steals it
 - Camera follows the ball (Z toggles wide view, +/- or wheel zooms)
 - HDR skies, grass texture, sweeping spotlights, cheering crowd, goal fireworks
+
+## Update 04
+- Bigger stadium: end stands, roof, hanging scoreboard, ad boards, corner floodlight towers, open sky
+- Z cycles wide / follow / low camera
+- Damage: ramming hurts, cars smoke below half health, explode at zero and respawn after 3 s; health bars
