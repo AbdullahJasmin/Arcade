@@ -1,15 +1,18 @@
 extends Node3D
 # Spike Ball. Phones join over Wi-Fi (net.gd); keyboard players are optional.
 
-const HX := 32.0   # half length of pitch
-const HZ := 20.0   # half width
-const GW := 6.0    # half width of goal mouth
-const GH := 4.5
-const SPEED := 14.0
-const BOOSTSPEED := 30.0
+const HX := 48.0   # half length of pitch
+const HZ := 30.0   # half width
+const GW := 8.0    # half width of goal mouth
+const GH := 6.0
+const SPEED := 18.0
+const BOOSTSPEED := 40.0
 const BOOST_MAX := 100.0
-const CEIL := 16.0
+const CEIL := 30.0
 const QR := preload("res://qr.gd")
+const GRAVITY := 22.0
+const JUMP := 10.0
+const DEMO_SPEED := 30.0
 const RED := Color("ff4d61")
 const BLUE := Color("2fb4ff")
 const KB := [[KEY_W, KEY_S, KEY_A, KEY_D, KEY_SPACE, KEY_SHIFT, KEY_E], [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_ENTER, KEY_PERIOD, KEY_SLASH]]
@@ -43,6 +46,11 @@ var clock := 0.0
 var boards := []
 var address := ""
 var pads := []
+var orbs := []
+var orb_t := 0.0
+var trauma := 0.0
+var toast_label: Label
+var ball_trail: CPUParticles3D
 var meter_t := 0.0
 var lobby_box: VBoxContainer
 var qr_rect: TextureRect
@@ -111,7 +119,6 @@ func _ready():
 	else:
 		info.text = "Could not open ports 8080/8081 (is another copy running?)"
 	refresh_qr()
-	make_pads()
 	start_audio()
 	kickoff()
 	if "--shot" in OS.get_cmdline_user_args():
@@ -176,6 +183,15 @@ func make_hud():
 		layer.add_child(l)
 		if i == 0: score_label = l
 		else: banner = l
+	toast_label = Label.new()
+	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	toast_label.offset_top = 110
+	toast_label.add_theme_font_size_override("font_size", 56)
+	toast_label.add_theme_constant_override("outline_size", 12)
+	toast_label.add_theme_color_override("font_outline_color", Color("10132b"))
+	toast_label.modulate.a = 0.0
+	layer.add_child(toast_label)
 	info = Label.new()
 	info.position = Vector2(16, 12)
 	info.add_theme_font_size_override("font_size", 20)
@@ -266,7 +282,7 @@ func add_car(id: String, player_name: String, team: int, kb := -1) -> Dictionary
 	var tag := label(self, player_name, Vector3.ZERO, 56, Color.WHITE)
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	var c := {"uid": next_uid, "id": id, "name": player_name, "kb": kb, "team": team, "node": n, "spikes": spikes, "flame": flame, "smoke": smoke, "bar": bar, "tag": tag,
-		"vel": Vector3.ZERO, "vy": 0.0, "cool": 0.0, "no_catch": 0.0, "hit": 0.0, "stun": 0.0, "boost": 33.0, "boosting": false, "engine": eng, "bsnd": bsnd, "bbar": bbar, "hp": 100.0, "dead": false, "respawn": 0.0,
+		"vel": Vector3.ZERO, "vy": 0.0, "cool": 0.0, "no_catch": 0.0, "hit": 0.0, "stun": 0.0, "jumps": 0, "jump_held": false, "air_t": 0.0, "spin_axis": Vector3.UP, "spin_left": 0.0, "spin_rate": 0.0, "boost": 33.0, "boosting": false, "engine": eng, "bsnd": bsnd, "bbar": bbar, "hp": 100.0, "dead": false, "respawn": 0.0,
 		"input": {"x": 0.0, "z": 0.0, "boost": false, "jump": false, "release": false}}
 	next_uid += 1
 	tint(c, RED if team == 0 else BLUE)
@@ -318,7 +334,7 @@ func spawn(c: Dictionary):
 
 func kickoff():
 	carrier = null
-	ball.position = Vector3(0, 0.6, 0)
+	ball.position = Vector3(0, 1.0, 0)
 	ball_vel = Vector3.ZERO
 	for c in cars:
 		spawn(c)
@@ -352,8 +368,8 @@ func make_ball():
 	ball = Node3D.new()
 	add_child(ball)
 	var s := SphereMesh.new()
-	s.radius = 0.6
-	s.height = 1.2
+	s.radius = 1.0
+	s.height = 2.0
 	var m := mat(Color("ffcf3a"), 0.9, 0.15)
 	m.metallic = 0.3
 	part(ball, s, Vector3.ZERO, m)
@@ -362,6 +378,18 @@ func make_ball():
 	glow.omni_range = 7
 	glow.light_energy = 1.5
 	ball.add_child(glow)
+	ball_trail = CPUParticles3D.new()
+	var tdot := SphereMesh.new()
+	tdot.radius = 0.25
+	tdot.height = 0.5
+	tdot.material = mat(Color("ffcf3a"), 3.0)
+	ball_trail.mesh = tdot
+	ball_trail.amount = 30
+	ball_trail.lifetime = 0.5
+	ball_trail.gravity = Vector3.ZERO
+	ball_trail.local_coords = false
+	ball_trail.emitting = false
+	ball.add_child(ball_trail)
 
 func key(k: int) -> float:
 	return 1.0 if Input.is_physical_key_pressed(k) else 0.0
@@ -387,60 +415,12 @@ func fire(pos: Vector3, col: Color):
 	p.emitting = true
 	get_tree().create_timer(3.0).timeout.connect(p.queue_free)
 
-func hurt(c: Dictionary, amount: float):
-	if amount <= 0.0 or c.dead:
-		return
-	c.hp -= amount
-	buzz(c, 150)
-	if c.hp <= 0.0:
-		c.dead = true
-		c.respawn = 3.0
-		c.node.visible = false
-		fire(c.node.position + Vector3(0, 1, 0), Color("ff9f1c"))
-		if has_ball(c):
-			carrier = null
-			ball_vel = Vector3(0, 6, 0)
-
-# A crash with the carrier knocks the ball loose; it then flies by physics
 func drop_ball(c: Dictionary, other: Dictionary):
 	var away: Vector3 = (c.node.position - other.node.position).normalized()
 	ball_vel = c.vel + other.vel * 0.6 + away * 5.0 + Vector3(0, 4.0, 0)
 	c.no_catch = 0.8
 	other.no_catch = 0.3
 	carrier = null
-
-func collide():
-	for i in cars.size():
-		for j in range(i + 1, cars.size()):
-			var a: Dictionary = cars[i]
-			var b: Dictionary = cars[j]
-			var gap: Vector3 = b.node.position - a.node.position
-			gap.y = 0.0
-			if a.dead or b.dead or gap.length() >= 3.0 or gap.length() < 0.01:
-				continue
-			var n := gap.normalized()
-			var push := n * (3.0 - gap.length()) / 2.0
-			a.node.position -= push
-			b.node.position += push
-			var closing: float = (b.vel - a.vel).dot(n)
-			if closing > -1.0:
-				continue
-			var j2 := -1.5 * closing / 2.0
-			a.vel -= n * j2
-			b.vel += n * j2
-			a.stun = 0.35
-			b.stun = 0.35
-			sfx("crash", a.node.position, clampf(-closing, 0.0, 30.0) * 0.3 - 6.0)
-			if a.team != b.team and a.hit <= 0.0 and b.hit <= 0.0:
-				hurt(a, maxf(-closing - 5.0, 0.0) * 3.0)
-				hurt(b, maxf(-closing - 5.0, 0.0) * 3.0)
-				a.hit = 0.5
-				b.hit = 0.5
-			if -closing > 4.0:
-				if has_ball(a):
-					drop_ball(a, b)
-				elif has_ball(b):
-					drop_ball(b, a)
 
 func _physics_process(dt):
 	if Input.is_key_pressed(KEY_ESCAPE):
@@ -471,14 +451,15 @@ func _physics_process(dt):
 		else:
 			drive(c, dt)
 	collide()
-	grab_pads(dt)
+	spawn_orbs(dt)
+	grab_orbs(dt)
 	move_ball(dt)
 
 func move_ball(dt: float):
 	if carrier != null:
 		var c: Dictionary = carrier
 		held += dt
-		ball.position = c.node.position + c.node.basis.x * 2.55 + Vector3(0, 0.85, 0)
+		ball.position = c.node.position + c.node.basis.x * 2.9 + Vector3(0, 0.95, 0)
 		if held > 5.0 or c.input.release:
 			ball_vel = c.vel + c.node.basis.x * 16.0 + Vector3(0, 4, 0)
 			c.no_catch = 0.6
@@ -488,59 +469,52 @@ func move_ball(dt: float):
 		ball_vel.x *= 1.0 - 0.4 * dt
 		ball_vel.z *= 1.0 - 0.4 * dt
 		ball.position += ball_vel * dt
-		if ball.position.y > CEIL - 0.6:
-			ball.position.y = CEIL - 0.6
+		if ball.position.y > CEIL - 1.0:
+			ball.position.y = CEIL - 1.0
 			ball_vel.y = -absf(ball_vel.y) * 0.6
 		ball.rotate_z(-ball_vel.x * dt)
 		ball.rotate_x(ball_vel.z * dt)
-		if ball.position.y < 0.6:
-			ball.position.y = 0.6
+		if ball.position.y < 1.0:
+			ball.position.y = 1.0
 			ball_vel.y = -ball_vel.y * 0.65 if ball_vel.y < -2 else 0.0
-		if absf(ball.position.z) > HZ - 0.6:
-			ball.position.z = signf(ball.position.z) * (HZ - 0.6)
+		if absf(ball.position.z) > HZ - 1.0:
+			ball.position.z = signf(ball.position.z) * (HZ - 1.0)
 			ball_vel.z = -ball_vel.z
 		for c in cars:
 			if c.dead:
 				continue
 			var loc: Vector3 = c.node.basis.inverse() * (ball.position - c.node.position)
 			# Only a ball that meets the spikes squarely is caught
-			if spike_rush and c.no_catch <= 0 and loc.x > 1.5 and loc.x < 3.0 and absf(loc.z) < 0.8 and loc.y > 0.3 and loc.y < 1.7:
+			if spike_rush and c.no_catch <= 0 and loc.x > 1.5 and loc.x < 3.4 and absf(loc.z) < 1.1 and loc.y > 0.2 and loc.y < 2.2:
 				carrier = c
 				held = 0.0
 				buzz(c, 60)
 				sfx("catch", c.node.position, 0.0)
+				shake(0.15)
 				break
 			# Anywhere else on the car the ball just bounces off
 			for off in [-0.9, 0.9]:
 				var centre: Vector3 = c.node.position + c.node.basis.x * off + Vector3(0, 0.8, 0)
 				var away: Vector3 = ball.position - centre
-				if away.length() < 1.6 and away.length() > 0.01:
+				if away.length() < 2.0 and away.length() > 0.01:
 					var dir := away.normalized()
 					ball_vel = dir * (7.0 + c.vel.length() * 0.9) + Vector3(0, 2.5, 0)
-					ball.position = centre + dir * 1.6
-	if absf(ball.position.x) > HX - 0.6:
+					ball.position = centre + dir * 2.0
+	if absf(ball.position.x) > HX - 1.0:
 		if absf(ball.position.z) < GW and ball.position.y < GH:
 			var team := 0 if ball.position.x > 0 else 1
 			score[team] += 1
 			banner.text = "GOAL!"
 			sfx("goal", Vector3.ZERO, 6.0)
+			shake(0.9)
+			slowmo(0.35, 0.9)
+			toast("GOAL for %s" % ("RED" if team == 0 else "BLUE"), RED if team == 0 else BLUE)
 			pause = 2.0
 			fire(Vector3(signf(ball.position.x) * HX, 3, 0), RED if team == 0 else BLUE)
 			carrier = null
 		elif carrier == null:
-			ball.position.x = signf(ball.position.x) * (HX - 0.6)
+			ball.position.x = signf(ball.position.x) * (HX - 1.0)
 			ball_vel.x = -ball_vel.x
-
-func cam_update(dt: float):
-	var want := Vector3(0, 58, 62)
-	var aim := Vector3(0, -1, 2)
-	if cam_mode == 1:
-		aim = Vector3(clampf(ball.position.x, -HX + 12, HX - 12), 0, clampf(ball.position.z, -HZ + 6, HZ - 6))
-		want = aim + Vector3(0, 13, 21) * zoom
-	var k := 1.0 - exp(-4.0 * dt)
-	cam.position = cam.position.lerp(want, k)
-	look = look.lerp(aim, k)
-	cam.look_at(look)
 
 func _unhandled_input(e):
 	if e is InputEventKey and e.pressed and not e.echo:
@@ -551,31 +525,6 @@ func _unhandled_input(e):
 		if e.button_index == MOUSE_BUTTON_WHEEL_UP: zoom = maxf(zoom - 0.1, 0.5)
 		if e.button_index == MOUSE_BUTTON_WHEEL_DOWN: zoom = minf(zoom + 0.1, 2.0)
 
-func screenshot():
-	set_physics_process(false)
-	menu.visible = "--menu" in OS.get_cmdline_user_args()
-	for i in 4:
-		add_car("p%d" % i, ["Ann", "Raj", "Sam", "Lee"][i], i % 2)
-	kickoff()
-	cars[0].node.position = Vector3(-6, 0, 3)
-	cars[0].node.rotation.y = 0.35
-	cars[2].node.position = Vector3(-14, 0, -8)
-	cars[1].node.position = Vector3(12, 0, -4)
-	cars[3].node.position = Vector3(5, 2.0, 8)
-	cars[3].hp = 40.0
-	carrier = cars[0]
-	ball.position = cars[0].node.position + cars[0].node.basis.x * 2.55 + Vector3(0, 0.85, 0)
-	cars[0].flame.emitting = true
-	score_label.text = "RED 0    3:00    0 BLUE"
-	for i in 30:
-		await get_tree().process_frame
-	cam_update(10.0)
-	for i in 10:
-		await get_tree().process_frame
-	get_viewport().get_texture().get_image().save_png("/tmp/shot.png")
-	get_tree().quit()
-
-# ---------- arena ----------
 func crowd_mat(c1: Color, c2: Color) -> ShaderMaterial:
 	var sh := Shader.new()
 	sh.code = """
@@ -638,22 +587,22 @@ func build_arena():
 	box(self, Vector3(600, 0.2, 600), Vector3(0, -0.5, 0), mat(Color("0d1024"), 0, 0.9))
 	for s in [-1.0, 1.0]:
 		var zone := RED if s < 0 else BLUE
-		box(self, Vector3(9, 0.03, 24), Vector3(s * (HX - 4.5), 0.03, 0), mat(Color(zone, 0.5), 0.6))
+		box(self, Vector3(12, 0.03, 32), Vector3(s * (HX - 6.0), 0.03, 0), mat(Color(zone, 0.5), 0.6))
 	line(Vector2(-HX, -HZ), Vector2(HX, -HZ))
 	line(Vector2(-HX, HZ), Vector2(HX, HZ))
 	line(Vector2(0, -HZ), Vector2(0, HZ))
 	for s in [-1.0, 1.0]:
 		line(Vector2(s * HX, -HZ), Vector2(s * HX, HZ))
-		line(Vector2(s * (HX - 9), -12), Vector2(s * (HX - 9), 12))
-		line(Vector2(s * (HX - 9), -12), Vector2(s * HX, -12))
-		line(Vector2(s * (HX - 9), 12), Vector2(s * HX, 12))
+		line(Vector2(s * (HX - 12), -16), Vector2(s * (HX - 12), 16))
+		line(Vector2(s * (HX - 12), -16), Vector2(s * HX, -16))
+		line(Vector2(s * (HX - 12), 16), Vector2(s * HX, 16))
 	var ring := TorusMesh.new()
 	ring.inner_radius = 4.9
 	ring.outer_radius = 5.1
 	part(self, ring, Vector3(0, 0.02, 0), mat(Color("eefff4"), 0.2)).scale.y = 0.1
 	# Glass cube: walls, neon frame and open goals
 	var glass := mat(Color(0.55, 0.75, 1.0, 0.07), 0.0, 0.05)
-	for z in [-HZ - 0.1, HZ + 0.1]:
+	for z in [-HZ - 0.1]:
 		no_shadow(box(self, Vector3(HX * 2, CEIL, 0.2), Vector3(0, CEIL / 2, z), glass))
 	for s in [-1.0, 1.0]:
 		for z in [-(HZ + GW) / 2, (HZ + GW) / 2]:
@@ -667,14 +616,13 @@ func build_arena():
 		box(self, Vector3(3.0, GH, GW * 2), Vector3(s * (HX + 1.6), GH / 2, 0), mat(Color(col, 0.2)))
 		no_shadow(box(self, Vector3(0.3, 0.3, HZ * 2), Vector3(s * HX, CEIL, 0), neon))
 		no_shadow(box(self, Vector3(HX, 0.3, 0.3), Vector3(s * HX / 2, CEIL, -HZ), neon))
-		no_shadow(box(self, Vector3(HX, 0.3, 0.3), Vector3(s * HX / 2, CEIL, HZ), neon))
-		for z in [-HZ, HZ]:
+		for z in [-HZ]:
 			no_shadow(box(self, Vector3(0.4, CEIL, 0.4), Vector3(s * HX, CEIL / 2, z), mat(Color("2a3070"), 0.6)))
 	# LED boards along the walls
 	var names := ["ARCADE", "SPIKE BALL", "TURBO", "GOOOAL"]
-	for i in 16:
+	for i in int(HX * 2.0 / 4.0):
 		var x := -HX + 2.0 + i * 4.0
-		for z in [-HZ - 0.9, HZ + 0.9]:
+		for z in [-HZ - 0.9]:
 			var bm := mat(Color("2a3070"), 1.2)
 			box(self, Vector3(3.8, 0.8, 0.15), Vector3(x, 0.4, z), bm)
 			boards.append(bm)
@@ -687,8 +635,8 @@ func build_arena():
 		for s in [-1.0, 1.0]:
 			box(self, Vector3(2.0, 1.3, HZ * 2 + 8 + t * 4.0), Vector3(s * (HX + 6.0 + t * 2.0), y, 0), crowd)
 	box(self, Vector3(HX * 2 + 40, 24, 0.5), Vector3(0, 12, -(HZ + 4.0 + 9 * 2.0 + 1.0)), mat(Color("070914")))
-	for i in 6:
-		box(self, Vector3(6, 9, 0.2), Vector3(-30 + i * 12, 13, -(HZ + 4.0 + 9 * 2.0 + 0.5)), mat(RED if i % 2 == 0 else BLUE, 0.6))
+	for i in 8:
+		box(self, Vector3(6, 9, 0.2), Vector3(-42 + i * 12, 13, -(HZ + 4.0 + 9 * 2.0 + 0.5)), mat(RED if i % 2 == 0 else BLUE, 0.6))
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
 			var sp := SpotLight3D.new()
@@ -907,61 +855,257 @@ func start_match():
 	kickoff()
 
 # ---------- per-frame ----------
+
+# ---------- movement: drive, jump, flip, fly ----------
 func drive(c: Dictionary, dt: float):
 	var n: Node3D = c.node
 	var inp: Dictionary = c.input
 	var dir := Vector3(inp.x, 0, inp.z).limit_length(1)
-	c.hit -= dt
 	c.no_catch -= dt
 	c.stun -= dt
-	if dir.length() > 0.2 and c.stun <= 0.0:
-		n.rotation.y = lerp_angle(n.rotation.y, atan2(-dir.z, dir.x), 1.0 - exp(-10.0 * dt))
+	var air: bool = n.position.y > 0.05 or c.vel.y > 0.5
+	var jump_pressed: bool = inp.jump and not c.jump_held
+	c.jump_held = inp.jump
 	c.boosting = inp.boost and c.boost > 0.0 and c.stun <= 0.0
-	var target := dir * SPEED
-	var rate := 6.0 if c.stun <= 0.0 else 1.0
 	if c.boosting:
-		target = n.basis.x * BOOSTSPEED
-		rate = 3.0
 		c.boost = maxf(c.boost - 33.0 * dt, 0.0)
-	c.vel = c.vel.lerp(target, 1.0 - exp(-rate * dt))
-	if inp.jump and n.position.y <= 0:
-		c.vy = 9.0
-	c.vy -= 24.0 * dt
-	n.position += (c.vel + Vector3(0, c.vy, 0)) * dt
-	n.position = n.position.clamp(Vector3(-HX + 2, 0, -HZ + 1.6), Vector3(HX - 2, 8, HZ - 1.6))
+	if not air:
+		c.jumps = 0
+		c.spin_left = 0.0
+		var fwd := n.basis.x
+		n.rotation = Vector3(0, atan2(-fwd.z, fwd.x), 0)   # wheels flat again
+		if dir.length() > 0.2 and c.stun <= 0.0:
+			n.rotation.y = lerp_angle(n.rotation.y, atan2(-dir.z, dir.x), 1.0 - exp(-10.0 * dt))
+		var target := dir * SPEED
+		var rate := 6.0 if c.stun <= 0.0 else 1.0
+		if c.boosting:
+			target = n.basis.x * BOOSTSPEED
+			target.y = 0.0
+			rate = 3.0
+		var hv := Vector3(c.vel.x, 0, c.vel.z).lerp(target, 1.0 - exp(-rate * dt))
+		c.vel = Vector3(hv.x, maxf(c.vel.y, 0.0), hv.z)
+		if jump_pressed:
+			c.vel.y = JUMP
+			c.jumps = 1
+			c.air_t = 0.0
+	else:
+		c.air_t += dt
+		if c.spin_left > 0.0:
+			var step := minf(c.spin_rate * dt, c.spin_left)
+			n.basis = n.basis.rotated(c.spin_axis, step).orthonormalized()
+			c.spin_left -= step
+		elif c.stun <= 0.0:
+			# stick left/right yaws, up/down pitches (pull back = nose up)
+			n.basis = n.basis.rotated(n.basis.y, -dir.x * 3.2 * dt).orthonormalized()
+			n.basis = n.basis.rotated(n.basis.z, dir.z * 3.0 * dt).orthonormalized()
+		if jump_pressed and c.jumps == 1 and c.air_t < 1.5 and c.spin_left <= 0.0:
+			c.jumps = 2
+			if dir.length() < 0.3:
+				c.vel.y += 8.0
+			else:
+				var f := n.basis.x
+				f.y = 0.0
+				var side := n.basis.z
+				side.y = 0.0
+				c.vel += (f.normalized() * -dir.z + side.normalized() * dir.x) * 16.0 + Vector3(0, 2.0, 0)
+				c.spin_axis = (n.basis.z * dir.z + n.basis.x * dir.x).normalized()
+				c.spin_left = TAU
+				c.spin_rate = TAU / 0.45
+		if c.boosting:
+			c.vel += n.basis.x * 45.0 * dt
+			c.vel = c.vel.limit_length(BOOSTSPEED + 6.0)
+		c.vel.y -= GRAVITY * dt
+		c.vel *= 1.0 - 0.08 * dt
+	n.position += c.vel * dt
+	if n.position.y <= 0.0:
+		n.position.y = 0.0
+		c.vel.y = maxf(c.vel.y, 0.0)
+	var lim := n.position.clamp(Vector3(-HX + 2, 0, -HZ + 1.6), Vector3(HX - 2, CEIL - 2, HZ - 1.6))
+	if lim.x != n.position.x: c.vel.x = 0.0
+	if lim.z != n.position.z: c.vel.z = 0.0
+	if lim.y != n.position.y and n.position.y > 0.0: c.vel.y = minf(c.vel.y, 0.0)
+	n.position = lim
 	c.flame.emitting = c.boosting
+
+# ---------- crashes: only a supersonic car demolishes ----------
+func demolish(c: Dictionary, by: Dictionary):
+	if c.dead:
+		return
+	c.dead = true
+	c.respawn = 1.0
+	c.node.visible = false
+	fire(c.node.position + Vector3(0, 1, 0), Color("ff9f1c"))
+	sfx("crash", c.node.position, 4.0)
+	shake(0.7)
+	toast("%s demolished %s" % [by.name, c.name], Color("ff9f1c"))
+	buzz(c, 250)
+	if has_ball(c):
+		carrier = null
+		ball_vel = Vector3(0, 6, 0) + by.vel * 0.3
+
+func collide():
+	for i in cars.size():
+		for j in range(i + 1, cars.size()):
+			var a: Dictionary = cars[i]
+			var b: Dictionary = cars[j]
+			var gap: Vector3 = b.node.position - a.node.position
+			if a.dead or b.dead or gap.length() >= 3.0 or gap.length() < 0.01:
+				continue
+			var n := gap.normalized()
+			var push := n * (3.0 - gap.length()) / 2.0
+			a.node.position -= push
+			b.node.position += push
+			var closing: float = (b.vel - a.vel).dot(n)
+			if closing > -1.0:
+				continue
+			var sa: float = a.vel.length()
+			var sb: float = b.vel.length()
+			var j2 := -1.5 * closing / 2.0
+			a.vel -= n * j2
+			b.vel += n * j2
+			a.stun = 0.35
+			b.stun = 0.35
+			shake(clampf(-closing / 40.0, 0.0, 0.5))
+			sfx("crash", a.node.position, clampf(-closing, 0.0, 30.0) * 0.3 - 6.0)
+			if a.team != b.team and -closing > 3.0:
+				if sa >= DEMO_SPEED:
+					demolish(b, a)
+				if sb >= DEMO_SPEED:
+					demolish(a, b)
+			if -closing > 4.0:
+				if has_ball(a):
+					drop_ball(a, b)
+				elif has_ball(b):
+					drop_ball(b, a)
+
+# ---------- nitrous blobs: small glowing orbs that appear at random ----------
+func spawn_orbs(dt: float):
+	orb_t -= dt
+	if orb_t > 0.0 or orbs.size() >= 24:
+		return
+	orb_t = 0.6
+	var m := MeshInstance3D.new()
+	var sph := SphereMesh.new()
+	sph.radius = 0.6
+	sph.height = 1.2
+	m.mesh = sph
+	m.material_override = mat(Color("7ee8ff"), 3.5)
+	var y := randf_range(1.0, 9.0) if randf() < 0.4 else 1.2
+	m.position = Vector3(randf_range(-HX + 6, HX - 6), y, randf_range(-HZ + 5, HZ - 5))
+	add_child(m)
+	orbs.append({"node": m, "life": 25.0, "y": y, "ph": randf() * 6.0})
+
+func grab_orbs(dt: float):
+	for o in orbs.duplicate():
+		o.life -= dt
+		o.node.position.y = o.y + sin(clock * 3.0 + o.ph) * 0.25
+		var taken := false
+		if o.life > 0.0:
+			for c in cars:
+				if not c.dead and c.boost < BOOST_MAX and (c.node.position + Vector3(0, 0.8, 0)).distance_to(o.node.position) < 2.6:
+					c.boost = minf(BOOST_MAX, c.boost + 12.0)
+					sfx("pickup", o.node.position, -4.0)
+					buzz(c, 20)
+					taken = true
+					break
+		if taken or o.life <= 0.0:
+			o.node.queue_free()
+			orbs.erase(o)
+
+# ---------- game feel: trauma shake, slow motion, pop-up text ----------
+func shake(a: float):
+	trauma = minf(1.0, trauma + a)
+
+func slowmo(scale: float, secs: float):
+	Engine.time_scale = scale
+	get_tree().create_timer(secs, true, false, true).timeout.connect(func(): Engine.time_scale = 1.0)
+
+func toast(text: String, col: Color):
+	toast_label.text = text
+	toast_label.add_theme_color_override("font_color", col)
+	toast_label.modulate.a = 1.0
+	toast_label.pivot_offset = toast_label.size / 2.0
+	toast_label.scale = Vector2(0.5, 0.5)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(toast_label, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(toast_label, "modulate:a", 0.0, 0.5).set_delay(1.0)
 
 func _process(dt):
 	clock += dt
 	meter_t -= dt
 	for i in boards.size():
 		boards[i].emission = Color.from_hsv(fmod(clock * 0.05 + i * 0.015, 1.0), 0.55, 1.0)
+	ball_trail.emitting = carrier == null and ball_vel.length() > 10.0
 	for c in cars:
 		var speed: float = c.vel.length()
 		var live: bool = not c.dead and not menu.visible
 		c.engine.pitch_scale = 0.7 + speed / SPEED * 0.9 + (0.4 if c.boosting else 0.0)
-		c.engine.volume_db = (-10.0 + minf(speed, 14.0) * 0.25) if live else -80.0
+		c.engine.volume_db = (-10.0 + minf(speed, 18.0) * 0.2) if live else -80.0
 		if c.boosting and live:
 			if not c.bsnd.playing:
 				c.bsnd.play()
 		elif c.bsnd.playing:
 			c.bsnd.stop()
-		var near: bool = c.node.position.distance_to(ball.position) < 5.0
+		var near: bool = c.node.position.distance_to(ball.position) < 6.0
 		c.spikes.scale.x = lerpf(c.spikes.scale.x, 1.0 if (spike_rush and (near or has_ball(c))) else 0.12, 1.0 - exp(-14.0 * dt))
-		c.smoke.emitting = c.hp < 50.0 and not c.dead
-		c.bar.visible = not c.dead
+		c.bar.visible = false
+		c.smoke.emitting = false
 		c.bbar.visible = not c.dead
 		c.tag.visible = not c.dead
-		c.bar.position = c.node.position + Vector3(0, 2.9, 0)
-		c.bbar.position = c.node.position + Vector3(0, 2.68, 0)
-		c.tag.position = c.node.position + Vector3(0, 3.5, 0)
-		c.bar.scale.x = maxf(c.hp, 1.0) / 100.0
+		c.bbar.position = c.node.position + Vector3(0, 2.9, 0)
+		c.tag.position = c.node.position + Vector3(0, 3.6, 0)
 		c.bbar.scale.x = maxf(c.boost, 1.0) / 100.0
-		c.bar.mesh.material.albedo_color = Color("ff4d4d").lerp(Color("5dff8a"), c.hp / 100.0)
 		if meter_t <= 0.0 and c.id != "":
 			net.send(c.id, {"meter": int(c.boost)})
 	if meter_t <= 0.0:
 		meter_t = 0.1
-	for p in pads:
-		p.node.rotation.y += dt * (2.0 if p.big else 1.0)
 	cam_update(dt)
+
+func cam_update(dt: float):
+	var want := Vector3(0, 80, 85)
+	var aim := Vector3(0, -1, 3)
+	if cam_mode == 1:
+		aim = Vector3(clampf(ball.position.x, -HX + 16, HX - 16), clampf(ball.position.y * 0.4, 0.0, 8.0), clampf(ball.position.z, -HZ + 8, HZ - 8))
+		want = aim + Vector3(0, 18, 30) * zoom
+	var k := 1.0 - exp(-4.0 * dt)
+	cam.position = cam.position.lerp(want, k)
+	look = look.lerp(aim, k)
+	cam.look_at(look)
+	trauma = maxf(trauma - 1.5 * dt, 0.0)
+	cam.h_offset = randf_range(-1.0, 1.0) * trauma * trauma * 1.5
+	cam.v_offset = randf_range(-1.0, 1.0) * trauma * trauma * 1.5
+
+func screenshot():
+	set_physics_process(false)
+	menu.visible = "--menu" in OS.get_cmdline_user_args()
+	for i in 4:
+		add_car("p%d" % i, ["Ann", "Raj", "Sam", "Lee"][i], i % 2)
+	kickoff()
+	cars[0].node.position = Vector3(-9, 0, 4)
+	cars[0].node.rotation.y = 0.35
+	cars[2].node.position = Vector3(-22, 0, -12)
+	cars[1].node.position = Vector3(16, 0, -6)
+	cars[3].node.position = Vector3(8, 9, 10)
+	cars[3].node.rotation = Vector3(0.5, PI + 0.3, 0.7)
+	cars[3].boosting = true
+	cars[3].flame.emitting = true
+	carrier = cars[0]
+	ball.position = cars[0].node.position + cars[0].node.basis.x * 2.9 + Vector3(0, 0.95, 0)
+	cars[0].flame.emitting = true
+	for i in 6:
+		var m := MeshInstance3D.new()
+		var sph := SphereMesh.new()
+		sph.radius = 0.6
+		sph.height = 1.2
+		m.mesh = sph
+		m.material_override = mat(Color("7ee8ff"), 3.5)
+		m.position = Vector3(-4 + i * 5, 1.2 + (i % 3) * 2, -2 + i * 2)
+		add_child(m)
+	score_label.text = "RED 0    3:00    0 BLUE"
+	for i in 30:
+		await get_tree().process_frame
+	cam_update(10.0)
+	for i in 10:
+		await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png("/tmp/shot.png")
+	get_tree().quit()

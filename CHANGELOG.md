@@ -33,3 +33,10 @@
 - Synthesised car, boost, crash, catch, goal and pickup sounds; crowd ambience
 - Optional music: drop music.ogg or music.mp3 into godot/audio/
 - Windows/macOS export presets and a GitHub Actions export workflow (untested)
+
+## Update 07
+- Massive pitch (96 x 60), bigger ball, faster cars; camera-side wall hidden
+- Rocket League movement: jump, double-jump flip, boost flight with stick pitch and yaw
+- Instant demolition by a supersonic car, respawn after 1 s (health system removed)
+- Small glowing nitrous blobs spawn at random, some in the air
+- Game feel: trauma camera shake, slow motion on goals, pop-up text, ball trail
