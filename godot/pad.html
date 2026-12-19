@@ -8,6 +8,8 @@ form{flex-direction:column}input,button,select{font:inherit;padding:14px;border-
 #pad{display:none;justify-content:space-between;padding:4vw;touch-action:none}
 #stick{width:min(38vw,62vh);aspect-ratio:1;border-radius:50%;background:#ffffff18;position:relative;touch-action:none;flex:none}
 #nub{position:absolute;left:30%;top:30%;width:40%;height:40%;border-radius:50%;background:#fff8;pointer-events:none}
+canvas#radar{width:min(34vw,56vh);height:min(21vw,35vh);background:#ffffff10;border-radius:10px;align-self:center}
+#sw{position:fixed;top:10px;left:10px;width:96px;height:44px;border-radius:12px;background:#8fd8ff;font-size:14px}
 #btns{display:flex;flex-direction:column;align-items:flex-end;gap:3vh}#row{display:flex;gap:4vw}
 .b{border-radius:50%;display:flex;align-items:center;justify-content:center;touch-action:none;color:#14172b;font-size:15px}
 #boost{width:min(34vw,52vh);height:min(34vw,52vh);background:#ffd84d;font-size:24px}
@@ -18,6 +20,8 @@ form{flex-direction:column}input,button,select{font:inherit;padding:14px;border-
 <form><input id="nick" placeholder="Your name" maxlength="10" required>
 <select id="team"><option value="0">Red team</option><option value="1">Blue team</option></select><button>Join</button></form>
 <div id="pad"><div id="stick"><div id="nub"></div></div>
+<canvas id="radar" width="340" height="210"></canvas>
+<div class="b" id="sw">SWITCH</div>
 <div id="btns"><div id="row"><div class="b" id="rel">RELEASE</div><div class="b" id="jump">JUMP</div></div><div class="b" id="boost"><span id="bm">BOOST</span></div></div></div>
 <script>
 const $ = s => document.querySelector(s), st = {x: 0, y: 0, boost: false, jump: false, release: false};
@@ -31,6 +35,18 @@ function connect() {
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.buzz) buzz(m.buzz);
+    if (m.radar) {
+      const c = $('#radar'), g = c.getContext('2d'), sx = c.width / (2 * m.hx), sz = c.height / (2 * m.hz);
+      g.clearRect(0, 0, c.width, c.height);
+      g.strokeStyle = '#ffffff66'; g.strokeRect(1, 1, c.width - 2, c.height - 2);
+      g.beginPath(); g.moveTo(c.width / 2, 0); g.lineTo(c.width / 2, c.height); g.stroke();
+      for (const [x, z, t, uid] of m.radar) {
+        g.fillStyle = t ? '#2fb4ff' : '#ff4d61';
+        g.beginPath(); g.arc((x + m.hx) * sx, (z + m.hz) * sz, uid === m.me ? 7 : 4, 0, 7); g.fill();
+        if (uid === m.me) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke(); }
+      }
+      g.fillStyle = '#ffd84d'; g.beginPath(); g.arc((m.ball[0] + m.hx) * sx, (m.ball[1] + m.hz) * sz, 5, 0, 7); g.fill();
+    }
     if (m.meter !== undefined) {
       $('#bm').textContent = 'BOOST ' + m.meter;
       $('#boost').style.background = `conic-gradient(#ffd84d ${m.meter * 3.6}deg, #6b5d1f 0)`;
@@ -49,6 +65,7 @@ function move(e) {
 stick.onpointerdown = e => { finger = e.pointerId; stick.setPointerCapture(finger); move(e); };
 stick.onpointermove = move;
 stick.onpointerup = stick.onpointercancel = e => { if (e.pointerId === finger) { finger = null; set(0, 0); } };
+$('#sw').onpointerdown = () => { st.switch = true; buzz(12); send(); st.switch = false; };
 for (const k of ['boost', 'jump', 'rel']) {
   const el = $('#' + k), name = k === 'rel' ? 'release' : k;
   el.onpointerdown = e => { el.setPointerCapture(e.pointerId); el.classList.add('on'); st[name] = true; buzz(12); send(); };

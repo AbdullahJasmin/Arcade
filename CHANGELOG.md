@@ -40,3 +40,9 @@
 - Instant demolition by a supersonic car, respawn after 1 s (health system removed)
 - Small glowing nitrous blobs spawn at random, some in the air
 - Game feel: trauma camera shake, slow motion on goals, pop-up text, ball trail
+
+## Update 08
+- Teams of 1-10 cars per side: AI drives the cars nobody controls (chaser, formation, carry and release)
+- Each phone drives the car nearest the ball and auto-switches; SWITCH button for manual
+- Drive up walls by driving into them (jump to leave)
+- Phone radar showing all cars and the ball
