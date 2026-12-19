@@ -46,6 +46,11 @@ var clock := 0.0
 var boards := []
 var address := ""
 var pads := []
+var rim: DirectionalLight3D
+var board: Label3D
+var cam_attr: CameraAttributesPractical
+var conn_label: Label
+var alt_label: Label
 var humans := {}
 var per_side := 3
 var per_pick: OptionButton
@@ -118,6 +123,7 @@ func _ready():
 	add_child(net)
 	net.joined.connect(on_join)
 	net.left.connect(on_left)
+	net.request.connect(func(ip): conn_label.text = "Page opened from %s ✓" % ip)
 	net.controls.connect(on_controls)
 	address = my_ip()
 	if net.start():
@@ -131,13 +137,6 @@ func _ready():
 	if "--shot" in OS.get_cmdline_user_args():
 		screenshot()
 
-func my_ip() -> String:
-	for a in IP.get_local_addresses():
-		if a.count(".") == 3 and (a.begins_with("192.168.") or a.begins_with("10.") or a.begins_with("172.")):
-			return a
-	return "localhost"
-
-# ---------- arena ----------
 func line(a: Vector2, b: Vector2):
 	var c := (a + b) / 2.0
 	var d := (b - a).abs() + Vector2(0.2, 0.2)
@@ -157,7 +156,10 @@ func set_sky(i: int):
 	env.ssao_enabled = true
 	env.glow_intensity = 0.6 if night else 0.3
 	sun.light_color = Color("b9c8ff") if night else Color("ffc08a")
-	sun.light_energy = 2.0 if night else 1.8
+	sun.light_energy = 1.6 if night else 1.8
+	rim.light_color = Color("5a8bff") if night else Color("ff7a9c")
+	rim.light_energy = 1.2 if night else 0.8
+	env.tonemap_exposure = 1.1
 	sun.rotation_degrees = Vector3(-55 if night else -28, 25 if night else 55, 0)
 
 # ---------- menu and HUD ----------
@@ -190,6 +192,15 @@ func make_hud():
 		layer.add_child(l)
 		if i == 0: score_label = l
 		else: banner = l
+	var vig := ColorRect.new()
+	vig.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var vs := Shader.new()
+	vs.code = "shader_type canvas_item;\nvoid fragment() { vec2 uv = UV - 0.5; float v = smoothstep(0.35, 0.85, length(uv * vec2(1.1, 1.0))); COLOR = vec4(0.0, 0.0, 0.05, v * 0.45); }"
+	var vm := ShaderMaterial.new()
+	vm.shader = vs
+	vig.material = vm
+	layer.add_child(vig)
 	toast_label = Label.new()
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	toast_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
@@ -487,6 +498,7 @@ func crowd_mat(c1: Color, c2: Color) -> ShaderMaterial:
 	var sh := Shader.new()
 	sh.code = """
 shader_type spatial;
+render_mode cull_disabled;
 uniform vec3 c1;
 uniform vec3 c2;
 varying vec3 wp;
@@ -530,6 +542,19 @@ func build_arena():
 	cam.far = 600
 	add_child(cam)
 	cam.look_at_from_position(Vector3(0, 40, 44), Vector3(0, -1, 2))
+	cam_attr = CameraAttributesPractical.new()
+	cam_attr.dof_blur_far_enabled = true
+	cam_attr.dof_blur_far_distance = 70.0
+	cam_attr.dof_blur_far_transition = 40.0
+	cam_attr.dof_blur_amount = 0.07
+	cam.attributes = cam_attr
+	rim = DirectionalLight3D.new()
+	rim.light_energy = 0.9
+	rim.rotation_degrees = Vector3(-18, 205, 0)
+	add_child(rim)
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.12
+	env.adjustment_saturation = 1.18
 	# Bold mowing stripes, each half tinted towards its team
 	for i in 12:
 		var w := 2.0 * HX / 12.0
@@ -585,26 +610,8 @@ func build_arena():
 			box(self, Vector3(3.8, 0.8, 0.15), Vector3(x, 0.4, z), bm)
 			boards.append(bm)
 		label(self, names[i % 4], Vector3(x, 0.4, -HZ - 0.8), 56, Color.WHITE)
-	# Dim crowd on three sides (the camera side stays open)
-	var crowd := crowd_mat(Color("ffb35c"), Color("8fb4ff"))
-	for t in 9:
-		var y := 0.6 + t * 1.3
-		box(self, Vector3(HX * 2 + 30, 1.3, 2.0), Vector3(0, y, -(HZ + 4.0 + t * 2.0)), crowd)
-		for s in [-1.0, 1.0]:
-			box(self, Vector3(2.0, 1.3, HZ * 2 + 8 + t * 4.0), Vector3(s * (HX + 6.0 + t * 2.0), y, 0), crowd)
-	box(self, Vector3(HX * 2 + 40, 24, 0.5), Vector3(0, 12, -(HZ + 4.0 + 9 * 2.0 + 1.0)), mat(Color("070914")))
-	for i in 8:
-		box(self, Vector3(6, 9, 0.2), Vector3(-42 + i * 12, 13, -(HZ + 4.0 + 9 * 2.0 + 0.5)), mat(RED if i % 2 == 0 else BLUE, 0.6))
-	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			var sp := SpotLight3D.new()
-			sp.spot_range = 70
-			sp.spot_angle = 24
-			sp.light_energy = 12
-			sp.light_volumetric_fog_energy = 0.5
-			sp.light_color = RED.lerp(Color.WHITE, 0.6) if sx < 0 else BLUE.lerp(Color.WHITE, 0.6)
-			add_child(sp)
-			sp.look_at_from_position(Vector3(sx * (HX - 6), CEIL + 8, sz * (HZ - 4)), Vector3(sx * 6, 0, 0))
+	build_bowl()
+	build_lights_and_skyline()
 
 # ---------- boost pickups ----------
 func make_pads():
@@ -749,6 +756,10 @@ func make_menu():
 	jl.add_child(qr_rect)
 	addr_label = heading("", 20, Color.WHITE)
 	jl.add_child(addr_label)
+	conn_label = heading("Waiting for a phone to open the page...", 16, Color("8c93c9"))
+	jl.add_child(conn_label)
+	alt_label = heading("", 14, Color("8c93c9"))
+	jl.add_child(alt_label)
 	jl.add_child(heading("Players", 22, Color("8fd8ff")))
 	lobby_box = VBoxContainer.new()
 	lobby_box.custom_minimum_size = Vector2(0, 130)
@@ -783,11 +794,6 @@ func make_menu():
 	start.pressed.connect(start_match)
 	list.add_child(start)
 	list.add_child(heading("Esc returns to this menu", 16, Color("8c93c9")))
-
-func refresh_qr():
-	var url := "http://%s:8080" % address
-	qr_rect.texture = QR.texture(url, 8)
-	addr_label.text = url
 
 func drive(c: Dictionary, dt: float):
 	var n: Node3D = c.node
@@ -977,6 +983,8 @@ func toast(text: String, col: Color):
 
 func _process(dt):
 	clock += dt
+	if board:
+		board.text = "RED %d - %d BLUE" % [score[0], score[1]]
 	meter_t -= dt
 	for i in boards.size():
 		boards[i].emission = Color.from_hsv(fmod(clock * 0.05 + i * 0.015, 1.0), 0.55, 1.0)
@@ -1023,6 +1031,7 @@ func cam_update(dt: float):
 	cam.position = cam.position.lerp(want, k)
 	look = look.lerp(aim, k)
 	cam.look_at(look)
+	cam_attr.dof_blur_far_distance = cam.position.distance_to(look) + 45.0
 	trauma = maxf(trauma - 1.5 * dt, 0.0)
 	cam.h_offset = randf_range(-1.0, 1.0) * trauma * trauma * 1.5
 	cam.v_offset = randf_range(-1.0, 1.0) * trauma * trauma * 1.5
@@ -1304,8 +1313,167 @@ func screenshot():
 	score_label.text = "RED 0    3:00    0 BLUE"
 	for i in 30:
 		await get_tree().process_frame
+	if "--wide" in OS.get_cmdline_user_args():
+		cam_mode = 0
+		zoom = 1.0
 	cam_update(10.0)
 	for i in 10:
 		await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png("/tmp/shot.png")
 	get_tree().quit()
+
+# ---------- finding the address phones should use ----------
+func local_ips() -> Array:
+	var wifi := []
+	var other := []
+	for a in IP.get_local_addresses():
+		if a.count(".") != 3 or a.begins_with("127.") or a.begins_with("169.254."):
+			continue
+		if a.begins_with("192.168."):
+			wifi.append(a)
+		elif a.begins_with("10."):
+			other.append(a)
+		elif a.begins_with("172."):
+			var second := int(a.split(".")[1])
+			if second >= 16 and second <= 31 and second != 17:
+				other.append(a)
+	return wifi + other
+
+func my_ip() -> String:
+	var ips := local_ips()
+	return ips[0] if ips.size() > 0 else "localhost"
+
+func refresh_qr():
+	var url := "http://%s:8080" % address
+	qr_rect.texture = QR.texture(url, 8)
+	addr_label.text = url
+	var ips := local_ips()
+	ips.erase(address)
+	alt_label.text = ("Other addresses: " + ", ".join(ips)) if ips.size() > 0 else ""
+
+# ---------- stadium bowl, light banks and skyline ----------
+func ring_pt(off: float, a: float) -> Vector2:
+	return Vector2(signf(cos(a)) * sqrt(absf(cos(a))) * (HX + off), signf(sin(a)) * sqrt(absf(sin(a))) * (HZ + off))
+
+func quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3):
+	for v in [a, b, c, a, c, d]:
+		st.add_vertex(v)
+
+func v3(p: Vector2, h: float) -> Vector3:
+	return Vector3(p.x, h, p.y)
+
+func build_bowl():
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var steps := 80
+	var a0 := PI - 0.5
+	var a1 := TAU + 0.5
+	for t in 9:
+		var o0 := 6.0 + t * 2.4
+		var o1 := o0 + 2.4
+		var h0 := 0.5 + t * 1.6
+		var h1 := h0 + 1.6
+		for i in steps:
+			var a := lerpf(a0, a1, float(i) / steps)
+			var b := lerpf(a0, a1, float(i + 1) / steps)
+			quad(st, v3(ring_pt(o0, a), h0), v3(ring_pt(o0, b), h0), v3(ring_pt(o0, b), h1), v3(ring_pt(o0, a), h1))
+			quad(st, v3(ring_pt(o0, a), h1), v3(ring_pt(o0, b), h1), v3(ring_pt(o1, b), h1), v3(ring_pt(o1, a), h1))
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = crowd_mat(Color("ffb35c"), Color("8fb4ff"))
+	add_child(mi)
+	# Roof over the far stand with a glowing front edge
+	var rs := SurfaceTool.new()
+	rs.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var es := SurfaceTool.new()
+	es.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in steps:
+		var a := lerpf(PI + 0.35, TAU - 0.35, float(i) / steps)
+		var b := lerpf(PI + 0.35, TAU - 0.35, float(i + 1) / steps)
+		quad(rs, v3(ring_pt(14.0, a), 21.0), v3(ring_pt(14.0, b), 21.0), v3(ring_pt(36.0, b), 24.0), v3(ring_pt(36.0, a), 24.0))
+		quad(es, v3(ring_pt(14.0, a), 20.4), v3(ring_pt(14.0, b), 20.4), v3(ring_pt(14.0, b), 21.2), v3(ring_pt(14.0, a), 21.2))
+	rs.generate_normals()
+	var rm := MeshInstance3D.new()
+	rm.mesh = rs.commit()
+	var dark := mat(Color("0b0d1c"), 0, 0.5)
+	dark.cull_mode = BaseMaterial3D.CULL_DISABLED
+	rm.material_override = dark
+	add_child(rm)
+	var em := MeshInstance3D.new()
+	em.mesh = es.commit()
+	var glow := mat(Color("e8f0ff"), 3.0)
+	glow.cull_mode = BaseMaterial3D.CULL_DISABLED
+	em.material_override = glow
+	add_child(em)
+	board = label(self, "", Vector3(0, 17.5, -(HZ + 16.0)), 220, Color.WHITE)
+
+func light_cone_mat() -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode blend_add, unshaded, cull_disabled, depth_draw_never;
+uniform vec3 tint;
+void fragment() {
+	ALBEDO = tint;
+	ALPHA = pow(1.0 - UV.y, 2.0) * 0.05;
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("tint", Vector3(0.75, 0.82, 1.0))
+	return m
+
+func build_lights_and_skyline():
+	# Four floodlight masts with light banks and visible beams
+	var beam := light_cone_mat()
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var base := Vector3(sx * (HX + 10.0), 0, sz * (HZ + 12.0))
+			box(self, Vector3(1.0, 30, 1.0), base + Vector3(0, 15, 0), mat(Color("1a1d3a"), 0, 0.4))
+			var bank := base + Vector3(0, 31, 0)
+			var panel := box(self, Vector3(9, 5, 0.6), bank, mat(Color("fff6e0"), 4.0))
+			panel.look_at_from_position(bank, Vector3(0, 0, 0), Vector3.UP)
+			var pivot := Node3D.new()
+			add_child(pivot)
+			pivot.look_at_from_position(bank, Vector3(sx * 8.0, 0, 0), Vector3.UP)
+			var length := bank.distance_to(Vector3(sx * 8.0, 0, 0))
+			var cone := MeshInstance3D.new()
+			cone.mesh = cyl(0.6, 9.0, length)
+			cone.material_override = beam
+			cone.rotation_degrees = Vector3(90, 0, 0)
+			cone.position = Vector3(0, 0, -length / 2.0)
+			cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			pivot.add_child(cone)
+			var sp := SpotLight3D.new()
+			sp.spot_range = 90
+			sp.spot_angle = 28
+			sp.light_energy = 10
+			sp.light_color = RED.lerp(Color.WHITE, 0.6) if sx < 0 else BLUE.lerp(Color.WHITE, 0.6)
+			add_child(sp)
+			sp.look_at_from_position(bank, Vector3(sx * 8.0, 0, 0), Vector3.UP)
+	# City skyline with lit windows
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+varying vec3 wp;
+float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec2 g = floor(vec2(wp.x + wp.z, wp.y) * vec2(0.45, 0.3));
+	float on = step(0.6, h(g));
+	ALBEDO = vec3(0.02, 0.03, 0.07);
+	EMISSION = vec3(1.0, 0.78, 0.45) * on * (0.4 + 0.5 * h(g + 3.0));
+}
+"""
+	var bm := ShaderMaterial.new()
+	bm.shader = sh
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for i in 90:
+		var a := rng.randf() * TAU
+		var r := rng.randf_range(190.0, 280.0)
+		var hgt := rng.randf_range(25.0, 110.0)
+		var w := rng.randf_range(10.0, 24.0)
+		var b := box(self, Vector3(w, hgt, w), Vector3(cos(a) * r * 1.3, hgt / 2.0 - 2.0, sin(a) * r), bm)
+		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

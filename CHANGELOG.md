@@ -46,3 +46,8 @@
 - Each phone drives the car nearest the ball and auto-switches; SWITCH button for manual
 - Drive up walls by driving into them (jump to leave)
 - Phone radar showing all cars and the ball
+
+## Update 09
+- Phone join: smarter address choice, other addresses listed, "page opened" indicator, slower close so pages load fully
+- Stadium rebuilt as a curved bowl with roof, floodlight masts with light beams, city skyline
+- Lighting: AgX tonemap, colour grading, coloured rim light, depth of field on the crowd, vignette
