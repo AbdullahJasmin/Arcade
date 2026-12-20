@@ -49,6 +49,13 @@ var address := ""
 var pads := []
 var rim: DirectionalLight3D
 var board: Label3D
+var roof_nodes := []
+var goal_nodes := []
+var bowl_tiers := 7
+var current_look := 3
+var grass_mats := []
+var ball_mat: StandardMaterial3D
+var free_cam := false
 var turf_path := "res://assets/grass.jpg"
 var cam_h := 1.0
 var used_names := []
@@ -165,7 +172,7 @@ func _ready():
 
 func line(a: Vector2, b: Vector2):
 	var c := (a + b) / 2.0
-	var d := (b - a).abs() + Vector2(0.2, 0.2)
+	var d := (b - a).abs() + Vector2(0.35, 0.35)
 	box(self, Vector3(d.x, 0.04, d.y), Vector3(c.x, 0.02, c.y), mat(Color("eefff4"), 0.2))
 
 func option(parent: Node, title: String, items: Array, chosen := 0) -> OptionButton:
@@ -391,6 +398,7 @@ func make_ball():
 	s.height = 2.0
 	var m := mat(Color("ffcf3a"), 0.9, 0.15)
 	m.metallic = 0.3
+	ball_mat = m
 	part(ball, s, Vector3.ZERO, m)
 	var glow := OmniLight3D.new()
 	glow.light_color = Color("ffcf3a")
@@ -457,6 +465,7 @@ shader_type spatial;
 render_mode cull_disabled;
 uniform vec3 c1;
 uniform vec3 c2;
+uniform vec3 c3;
 uniform float day;
 varying vec3 wp;
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -466,7 +475,8 @@ void fragment() {
 	vec2 g = floor(p);
 	vec2 f = fract(p);
 	float r = h(g);
-	vec3 col = mix(c1, c2, step(0.5, h(g + 7.0)));
+	float k = h(g + 7.0);
+	vec3 col = k < 0.34 ? c1 : (k < 0.67 ? c2 : c3);
 	float body = smoothstep(0.5, 0.18, length(f - vec2(0.5, 0.42)));
 	float pulse = 0.75 + 0.25 * sin(TIME * 3.0 + r * 40.0);
 	ALBEDO = vec3(0.025 + 0.12 * day) + col * body * (0.15 + 0.35 * r + 0.4 * day);
@@ -478,6 +488,7 @@ void fragment() {
 	m.shader = sh
 	m.set_shader_parameter("c1", Vector3(c1.r, c1.g, c1.b))
 	m.set_shader_parameter("c2", Vector3(c2.r, c2.g, c2.b))
+	m.set_shader_parameter("c3", Vector3(1, 1, 1))
 	m.set_shader_parameter("day", 0.0)
 	return m
 
@@ -523,14 +534,8 @@ func build_arena():
 	# Bold mowing stripes, each half tinted towards its team
 	for i in 12:
 		var w := 2.0 * HX / 12.0
-		var g := StandardMaterial3D.new()
-		g.albedo_color = (Color("b9e6a8") if i % 2 else Color("6aa85c")).lerp(RED if i < 6 else BLUE, 0.16)
-		g.albedo_texture = load(turf_path)
-		g.roughness = 0.9
-		g.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-		g.uv1_triplanar = true
-		g.uv1_world_triplanar = true
-		g.uv1_scale = Vector3.ONE * 0.18
+		var g := grass_material()
+		grass_mats.append(g)
 		box(self, Vector3(w, 0.4, HZ * 2), Vector3(-HX + w / 2 + i * w, -0.2, 0), g)
 	ground_mat = mat(Color("0d1024"), 0, 0.9)
 	box(self, Vector3(600, 0.2, 600), Vector3(0, -0.5, 0), ground_mat)
@@ -558,11 +563,12 @@ func build_arena():
 			no_shadow(box(self, Vector3(0.2, CEIL, HZ - GW), Vector3(s * (HX + 0.1), CEIL / 2, z), glass))
 		no_shadow(box(self, Vector3(0.2, CEIL - GH, GW * 2), Vector3(s * (HX + 0.1), GH + (CEIL - GH) / 2, 0), glass))
 		var col: Color = RED if s < 0 else BLUE
-		var neon := mat(Color("f2f4ff"), 0.0, 0.35)
-		for z in [-GW, GW]:
-			box(self, Vector3(0.3, GH, 0.3), Vector3(s * HX, GH / 2, z), neon)
-		box(self, Vector3(0.3, 0.3, GW * 2), Vector3(s * HX, GH, 0), neon)
-		box(self, Vector3(3.0, GH, GW * 2), Vector3(s * (HX + 1.6), GH / 2, 0), mat(Color(1, 1, 1, 0.10)))
+		var gnode := Node3D.new()
+		gnode.position = Vector3(s * HX, 0, 0)
+		gnode.rotation_degrees.y = 0.0 if s > 0 else 180.0
+		add_child(gnode)
+		build_goal(gnode, 1, col)
+		goal_nodes.append(gnode)
 	# LED boards along the walls
 	var names := ["ARCADE", "SPIKE BALL", "TURBO", "GOOOAL"]
 	for i in int(HX * 2.0 / 4.0):
@@ -735,8 +741,10 @@ func make_menu():
 	list.add_child(heading("SPIKE BALL", 44, Color("ffd84d")))
 	mode_pick = option(list, "Game mode", ["Spike Rush", "Classic soccer"])
 	len_pick = option(list, "Match length", ["1 minute", "3 minutes", "5 minutes"], 1)
-	sky_pick = option(list, "Lighting", ["Night", "Sunset", "Day"])
-	sky_pick.item_selected.connect(set_sky)
+	sky_pick = option(list, "Look", ["Arcade Strikers", "Vibrant broadcast", "Storybook", "Sunset arcade"])
+	sky_pick.item_selected.connect(func(i):
+		current_look = [3, 0, 1, 2][i]
+		apply_look(current_look))
 	per_pick = option(list, "Cars per side", ["1", "2", "3", "4"], 2)
 	kb_pick = option(list, "Keyboard players", ["0", "1 (WASD)", "2 (WASD + arrows)"], 0)
 	team_picks = [option(list, "Keyboard P1 team", ["Red", "Blue"], 0), option(list, "Keyboard P2 team", ["Red", "Blue"], 1)]
@@ -883,6 +891,8 @@ func collide():
 			a.stun = 0.35
 			b.stun = 0.35
 			shake(clampf(-closing / 40.0, 0.0, 0.5))
+			if -closing > 4.0:
+				spark((a.node.position + b.node.position) / 2.0 + Vector3(0, 1, 0), -closing)
 			sfx("crash", a.node.position, clampf(-closing, 0.0, 30.0) * 0.3 - 6.0)
 			if a.team != b.team and -closing > 3.0:
 				if sa >= DEMO_SPEED:
@@ -949,6 +959,8 @@ func toast(text: String, col: Color):
 	tw.tween_property(toast_label, "modulate:a", 0.0, 0.5).set_delay(1.0)
 
 func cam_update(dt: float):
+	if free_cam:
+		return
 	var want := Vector3(0, 115, 120)
 	var aim := Vector3(0, -1, 3)
 	if cam_mode == 1:
@@ -1140,7 +1152,7 @@ func build_bowl():
 	var steps := 80
 	var a0 := PI - 0.5
 	var a1 := TAU + 0.5
-	for t in 9:
+	for t in bowl_tiers:
 		var o0 := 6.0 + t * 2.4
 		var o1 := o0 + 2.4
 		var h0 := 0.5 + t * 1.6
@@ -1179,6 +1191,8 @@ func build_bowl():
 	glow.cull_mode = BaseMaterial3D.CULL_DISABLED
 	em.material_override = glow
 	add_child(em)
+	roof_nodes.append(rm)
+	roof_nodes.append(em)
 	board = label(self, "", Vector3(0, 17.5, -(HZ + 16.0)), 220, Color.WHITE)
 
 func light_cone_mat() -> ShaderMaterial:
@@ -1482,6 +1496,7 @@ func build_roster():
 	assign_humans()
 	build_boost_hud()
 	refresh_lobby()
+	apply_look(current_look)
 
 func best_mate(c: Dictionary):
 	var best = null
@@ -1936,6 +1951,12 @@ func _process(dt):
 
 func screenshot():
 	set_physics_process(false)
+	if "--lineup-cars" in OS.get_cmdline_user_args():
+		await lineup_cars()
+		return
+	if "--lineup-goals" in OS.get_cmdline_user_args():
+		await lineup_goals()
+		return
 	menu.visible = "--menu" in OS.get_cmdline_user_args()
 	if "--lowcam" in OS.get_cmdline_user_args():
 		cam_h = 0.35
@@ -1946,6 +1967,11 @@ func screenshot():
 	on_join("x", "Ann", 0)
 	on_join("y", "Raj", 1)
 	kickoff()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--look="):
+			apply_look(int(a.substr(7)))
+		if a.begins_with("--camh="):
+			cam_h = float(a.substr(7))
 	var rp := {"x": -9.0, "z": 4.0}
 	cars[0].node.position = Vector3(-9, 0, 4)
 	cars[0].node.rotation.y = 0.35
@@ -1979,3 +2005,375 @@ func screenshot():
 		await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png("/tmp/shot.png")
 	get_tree().quit()
+
+# ---------- look options: car models and goal designs (used for the preview boards) ----------
+func model_aabb(node: Node, root: Node3D) -> AABB:
+	var box := AABB()
+	var first := true
+	for m in node.find_children("*", "MeshInstance3D", true, false):
+		var t := Transform3D()
+		var n: Node = m
+		while n != root and n != null:
+			t = n.transform * t
+			n = n.get_parent()
+		var b: AABB = t * m.get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	return box
+
+func load_model(path: String, length := 3.6) -> Node3D:
+	var root := Node3D.new()
+	var m: Node3D = load(path).instantiate()
+	for extra in m.find_children("Fabric*", "MeshInstance3D", true, false):
+		extra.queue_free()
+		extra.get_parent().remove_child(extra)
+	root.add_child(m)
+	var box := model_aabb(m, root)
+	if box.size.z > box.size.x:
+		m.rotation_degrees.y = 90
+	var l := maxf(box.size.x, box.size.z)
+	m.scale = Vector3.ONE * (length / l)
+	box = model_aabb(m, root)
+	var c := box.get_center()
+	m.position = Vector3(-c.x, -box.position.y, -c.z)
+	return root
+
+func paint_model(root: Node, col: Color, mode: int):
+	for m in root.find_children("*", "MeshInstance3D", true, false):
+		for i in m.mesh.get_surface_count():
+			var mt = m.mesh.surface_get_material(i)
+			if mt and mt.resource_name.begins_with("Paint"):
+				var d: StandardMaterial3D = mt.duplicate()
+				var main: bool = mt.resource_name.begins_with("Paint 1")
+				d.albedo_color = col if main else (Color("f2f4ff") if mode == 2 else col.darkened(0.6))
+				if mode == 1:
+					d.metallic = 0.0
+					d.roughness = 0.75
+				m.set_surface_override_material(i, d)
+
+func net_mat(col: Color) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never;
+uniform vec3 col;
+varying vec3 wp;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec2 g = vec2(wp.y, wp.x + wp.z) * 1.4;
+	vec2 f = abs(fract(g) - 0.5);
+	float line = step(0.43, max(f.x, f.y));
+	ALBEDO = col;
+	ALPHA = line * 0.6 + 0.03;
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("col", Vector3(col.r, col.g, col.b))
+	return m
+
+# The mouth of the goal is the plane x = 0 facing -x; the net runs back towards +x.
+func build_goal(parent: Node3D, style: int, col: Color):
+	var white := mat(Color("f2f4ff"), 0.0, 0.3)
+	var steel := mat(Color("2b3042"), 0.0, 0.35)
+	var band := mat(col, 0.0, 0.4)
+	var net := net_mat(Color(0.9, 0.93, 1.0))
+	if style == 0:
+		# Classic: slim round white posts, tidy net box
+		for z in [-GW, GW]:
+			part(parent, cyl(0.25, 0.25, GH), Vector3(0, GH / 2, z), white)
+		part(parent, cyl(0.25, 0.25, GW * 2), Vector3(0, GH, 0), white, Vector3(90, 0, 0))
+		var n1 := box(parent, Vector3(4.0, GH, GW * 2), Vector3(2.0, GH / 2, 0), net)
+		n1.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	elif style == 1:
+		# Modern: chunky square posts with a team colour band, sloping net
+		for z in [-GW, GW]:
+			box(parent, Vector3(0.9, GH, 0.9), Vector3(0, GH / 2, z), white)
+			box(parent, Vector3(0.95, 1.4, 0.95), Vector3(0, 1.0, z), band)
+		box(parent, Vector3(0.9, 0.9, GW * 2 + 0.9), Vector3(0, GH, 0), white)
+		box(parent, Vector3(0.95, 0.35, GW * 2), Vector3(0, GH, 0), band)
+		var n2 := box(parent, Vector3(4.5, GH, GW * 2), Vector3(2.4, GH / 2, 0), net)
+		n2.rotation_degrees.z = 0
+		n2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	else:
+		# Arena: dark steel frame, deep net and a coloured back panel
+		for z in [-GW, GW]:
+			box(parent, Vector3(1.1, GH + 0.6, 1.1), Vector3(0, GH / 2, z), steel)
+			box(parent, Vector3(5.5, 0.7, 0.8), Vector3(2.75, GH + 0.3, z), steel)
+		box(parent, Vector3(1.1, 1.0, GW * 2 + 1.1), Vector3(0, GH + 0.3, 0), steel)
+		box(parent, Vector3(0.3, GH, GW * 2), Vector3(5.5, GH / 2, 0), mat(Color(col, 0.35), 0.0, 0.5))
+		var n3 := box(parent, Vector3(5.5, GH, GW * 2), Vector3(2.75, GH / 2, 0), net)
+		n3.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		box(parent, Vector3(5.5, 0.12, GW * 2), Vector3(2.75, 0.06, 0), mat(Color(col, 0.55), 0.0, 0.7))
+
+func hide_hud():
+	menu.hide()
+	cam_attr.dof_blur_far_enabled = false
+	for n in [boost_l, boost_r, score_label, info, banner, toast_label]:
+		n.hide()
+	for c in cars:
+		c.node.visible = false
+		c.tag.visible = false
+	ball.visible = false
+
+func lineup_cars():
+	hide_hud()
+	free_cam = true
+	set_sky(2)
+	var items := [
+		["ToyCar (CC0)", "res://assets/options/toycar.glb", 0, Color("ff4d61"), 3.6],
+		["Milk truck (low poly, CC BY)", "res://assets/options/milktruck.glb", 0, Color("2fb4ff"), 3.6],
+		["Concept car: glossy (current)", "res://assets/car.glb", 0, RED, 3.6],
+		["Concept car: matte", "res://assets/car.glb", 1, Color("2fb4ff"), 3.6],
+		["Concept car: two-tone", "res://assets/car.glb", 2, Color("ffb340"), 3.6],
+		["Concept car: dark", "res://assets/car.glb", 0, Color("2a2f3a"), 3.6]]
+	for i in items.size():
+		var it: Array = items[i]
+		var node := load_model(it[1], it[4])
+		var col: Color = it[3]
+		if it[1] == "res://assets/car.glb":
+			node.get_child(0).scale *= 1.0
+			paint_model(node, col, it[2])
+		node.position = Vector3(-7.5 + (i % 3) * 7.5, 0, -3.5 + (i / 3) * 6.0)
+		node.rotation_degrees.y = -35
+		add_child(node)
+		var l := label(self, it[0], Vector3(node.position.x, 2.6, node.position.z), 40, Color.WHITE)
+		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	cam.fov = 40
+	cam.position = Vector3(0, 7.5, 15.5)
+	cam.look_at(Vector3(0, 0.6, 0.5))
+	for i in 25:
+		await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png("/tmp/shot.png")
+	get_tree().quit()
+
+func lineup_goals():
+	hide_hud()
+	free_cam = true
+	set_sky(2)
+	var names := ["Classic", "Modern", "Arena"]
+	for i in 3:
+		var g := Node3D.new()
+		g.position = Vector3(-30 + i * 30, 0, 0)
+		g.rotation_degrees.y = 90
+		add_child(g)
+		build_goal(g, i, RED if i != 1 else BLUE)
+		var l := label(self, "%s goal" % names[i], Vector3(-30 + i * 30, GH + 3.0, 2), 120, Color.WHITE)
+		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	var car := load_model("res://assets/car.glb", 3.6)
+	paint_model(car, RED, 0)
+	car.position = Vector3(-14, 0, 14)
+	car.rotation_degrees.y = -20
+	add_child(car)
+	cam.fov = 45
+	cam.position = Vector3(0, 15, 62)
+	cam.look_at(Vector3(0, 3.0, 0))
+	for i in 25:
+		await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png("/tmp/shot.png")
+	get_tree().quit()
+
+# ---------- art directions ("looks") ----------
+func lin(c: Color) -> Vector3:
+	var l := c.srgb_to_linear()
+	return Vector3(l.r, l.g, l.b)
+
+func grass_material() -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+uniform sampler2D tex : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform vec3 col;
+uniform float detail = 0.5;
+varying vec3 wp;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec3 t = texture(tex, wp.xz * 0.2).rgb;
+	float l = dot(t, vec3(0.33));
+	ALBEDO = col * mix(1.0, 0.5 + l * 1.2, detail);
+	ROUGHNESS = 0.9;
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("tex", load(turf_path))
+	m.set_shader_parameter("col", Vector3(0.4, 0.8, 0.2))
+	return m
+
+func sky_look_mat(top: Color, horizon: Color, ground: Color, cloud: Color, clouds: float, sun: Color) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """
+shader_type sky;
+uniform vec3 top;
+uniform vec3 horizon;
+uniform vec3 ground;
+uniform vec3 cloud_col;
+uniform vec3 sun_col;
+uniform float clouds;
+float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p) {
+	float v = 0.0;
+	float a = 0.5;
+	for (int i = 0; i < 5; i++) { v += a * vnoise(p); p *= 2.0; a *= 0.5; }
+	return v;
+}
+void sky() {
+	vec3 d = EYEDIR;
+	float h = d.y;
+	vec3 col = mix(horizon, top, pow(clamp(h, 0.0, 1.0), 0.45));
+	if (h < 0.0) { col = mix(horizon, ground, clamp(-h * 4.0, 0.0, 1.0)); }
+	vec2 uv = d.xz / (abs(h) + 0.35) * 1.6;
+	float c = fbm(uv + vec2(TIME * 0.01, 0.0));
+	float cm = smoothstep(0.48, 0.78, c) * smoothstep(0.02, 0.3, h) * clouds;
+	col = mix(col, cloud_col, cm);
+	float s = max(dot(d, normalize(LIGHT0_DIRECTION)), 0.0);
+	col += sun_col * (pow(s, 500.0) * 1.5 + pow(s, 10.0) * 0.12);
+	COLOR = col;
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	for kv in [["top", top], ["horizon", horizon], ["ground", ground], ["cloud_col", cloud], ["sun_col", sun]]:
+		var c: Color = kv[1]
+		m.set_shader_parameter(kv[0], lin(c))
+	m.set_shader_parameter("clouds", clouds)
+	return m
+
+func outline_mat(col: Color, w: float) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode cull_front, unshaded;
+uniform float w = 0.04;
+uniform vec3 col;
+void vertex() { VERTEX += NORMAL * w; }
+void fragment() { ALBEDO = col; }
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("w", w)
+	m.set_shader_parameter("col", lin(col))
+	return m
+
+func look_defs() -> Array:
+	return [
+		{"name": "Vibrant broadcast", "top": Color("2f7de0"), "horizon": Color("c4e6ff"), "ground": Color("6f8f6a"), "cloud": Color("ffffff"), "clouds": 0.55, "sun_col": Color("fff1c8"),
+		 "tone": Environment.TONE_MAPPER_ACES, "sat": 1.25, "contrast": 1.12, "ambient": 0.45, "glow": 0.12, "fog": 0.0015,
+		 "sun": Color("fff0d2"), "sun_e": 1.2, "sun_rot": Vector3(-42, 38, 0), "rim": Color("8fc4ff"), "rim_e": 0.5,
+		 "grass_a": Color("5fd03a"), "grass_b": Color("2fa322"), "detail": 0.45, "board": Color("ff2fb4"),
+		 "crowd": [Color("ffb04a"), Color("ff4d4d"), Color("4a8cff")], "day": 0.8, "toon": false, "outline": false},
+		{"name": "Storybook", "top": Color("1fa0ff"), "horizon": Color("d9f3ff"), "ground": Color("8fd0a0"), "cloud": Color("ffffff"), "clouds": 1.0, "sun_col": Color("fff4dc"),
+		 "tone": Environment.TONE_MAPPER_FILMIC, "sat": 1.5, "contrast": 1.0, "ambient": 0.7, "glow": 0.25, "fog": 0.003,
+		 "sun": Color("fff4dc"), "sun_e": 1.1, "sun_rot": Vector3(-52, 30, 0), "rim": Color("ffd9a0"), "rim_e": 0.9,
+		 "grass_a": Color("86dc48"), "grass_b": Color("52bd34"), "detail": 0.15, "board": Color("2ad2c9"),
+		 "crowd": [Color("ffd23f"), Color("ff6b6b"), Color("6bd6ff")], "day": 0.9, "toon": true, "outline": true},
+		{"name": "Sunset arcade", "top": Color("3a2a8a"), "horizon": Color("ff9a3c"), "ground": Color("3a2030"), "cloud": Color("ff8fb0"), "clouds": 0.8, "sun_col": Color("ffb060"),
+		 "tone": Environment.TONE_MAPPER_ACES, "sat": 1.4, "contrast": 1.2, "ambient": 0.5, "glow": 0.4, "fog": 0.002,
+		 "sun": Color("ff9a4a"), "sun_e": 1.5, "sun_rot": Vector3(-22, 55, 0), "rim": Color("ff3fa0"), "rim_e": 1.0,
+		 "grass_a": Color("74c533"), "grass_b": Color("479a26"), "detail": 0.4, "board": Color("ff5a1f"),
+		 "crowd": [Color("ff8a3c"), Color("ff3f8a"), Color("5a7cff")], "day": 0.5, "toon": false, "outline": false},
+		{"name": "Arcade Strikers", "top": Color("1456e8"), "horizon": Color("ffc890"), "ground": Color("3d6e55"), "cloud": Color("fff1e0"), "clouds": 0.9, "sun_col": Color("ffc070"),
+		 "tone": Environment.TONE_MAPPER_ACES, "sat": 1.3, "contrast": 1.15, "ambient": 0.6, "ambient_col": Color("6f9dff"), "glow": 0.08, "fog": 0.0008,
+		 "sun": Color("ffe2b0"), "sun_e": 1.5, "sun_rot": Vector3(-34, 40, 0), "rim": Color("3de0c8"), "rim_e": 1.1,
+		 "grass_a": Color("57d43b"), "grass_b": Color("2fa621"), "detail": 0.3, "board": Color("ff3fa4"), "board2": Color("2fd8c4"),
+		 "crowd": [Color("ffb83f"), Color("ff4d6d"), Color("3fa9ff")], "day": 0.85, "toon": true, "outline": true, "open_sky": true, "dof": 0.04}]
+
+func restyle_cars(toon: bool, outline: ShaderMaterial):
+	var nodes := []
+	for c in cars:
+		nodes.append(c.node)
+	nodes.append(ball)
+	for root in nodes:
+		for m in root.find_children("*", "MeshInstance3D", true, false):
+			m.material_overlay = outline
+			for i in m.mesh.get_surface_count():
+				var o = m.get_surface_override_material(i)
+				if o is StandardMaterial3D:
+					o.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON if toon else BaseMaterial3D.DIFFUSE_BURLEY
+					o.specular_mode = BaseMaterial3D.SPECULAR_TOON if toon else BaseMaterial3D.SPECULAR_SCHLICK_GGX
+					o.rim_enabled = true
+					o.rim = 0.5
+					o.rim_tint = 0.6
+
+func apply_look(i: int):
+	var L: Dictionary = look_defs()[i]
+	env.sky = Sky.new()
+	env.sky.sky_material = sky_look_mat(L.top, L.horizon, L.ground, L.cloud, L.clouds, L.sun_col)
+	env.background_mode = Environment.BG_SKY
+	if L.has("ambient_col"):
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = L.ambient_col
+	else:
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = L.ambient
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = L.tone
+	env.tonemap_exposure = 1.0
+	env.adjustment_enabled = true
+	env.adjustment_saturation = L.sat
+	env.adjustment_contrast = L.contrast
+	env.glow_intensity = L.glow
+	env.fog_density = L.fog
+	sun.light_color = L.sun
+	sun.light_energy = L.sun_e
+	sun.rotation_degrees = L.sun_rot
+	sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	rim.light_color = L.rim
+	rim.light_energy = L.rim_e
+	for k in grass_mats.size():
+		var c: Color = L.grass_a if k % 2 == 1 else L.grass_b
+		grass_mats[k].set_shader_parameter("col", lin(c))
+		grass_mats[k].set_shader_parameter("detail", L.detail)
+	for k in boards.size():
+		var bc: Color = L.board2 if (L.has("board2") and k % 2 == 1) else L.board
+		boards[k].albedo_color = bc
+		boards[k].emission = bc
+		boards[k].emission_energy_multiplier = 0.9
+	for rn in roof_nodes:
+		rn.visible = not L.get("open_sky", false)
+	cam_attr.dof_blur_amount = L.get("dof", 0.07)
+	var cc: Array = L.crowd
+	crowd_material.set_shader_parameter("c1", lin(cc[0]))
+	crowd_material.set_shader_parameter("c2", lin(cc[1]))
+	crowd_material.set_shader_parameter("c3", lin(cc[2]))
+	crowd_material.set_shader_parameter("day", L.day)
+	skyline_mat.set_shader_parameter("day", 1.0)
+	ground_mat.albedo_color = Color("5d6773")
+	for b in beams:
+		b.visible = false
+	for sp in banks:
+		sp.light_energy = 0.0
+	for pm2 in panel_mats:
+		pm2.emission_energy_multiplier = 0.5
+	restyle_cars(L.toon, outline_mat(Color("1a1030"), 0.05) if L.outline else null)
+	var go: ShaderMaterial = outline_mat(Color("1a1030"), 0.1) if L.outline else null
+	for g in goal_nodes:
+		for m in g.find_children("*", "MeshInstance3D", true, false):
+			m.material_overlay = go if m.material_override is StandardMaterial3D else null
+
+func spark(pos: Vector3, power: float):
+	var p := CPUParticles3D.new()
+	var dot := SphereMesh.new()
+	dot.radius = 0.14
+	dot.height = 0.28
+	dot.material = mat(Color("fff2a8"), 4.0)
+	p.mesh = dot
+	p.position = pos
+	p.amount = 18
+	p.one_shot = true
+	p.explosiveness = 1.0
+	p.direction = Vector3.UP
+	p.spread = 180
+	p.initial_velocity_min = 4.0
+	p.initial_velocity_max = 8.0 + power * 0.3
+	p.gravity = Vector3(0, -12, 0)
+	p.lifetime = 0.5
+	add_child(p)
+	p.emitting = true
+	get_tree().create_timer(1.2).timeout.connect(p.queue_free)

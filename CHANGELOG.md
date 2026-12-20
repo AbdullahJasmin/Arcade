@@ -59,3 +59,9 @@
 - Random bot names; bots mix shooting, passing and dribbling, and collect nitrous
 - Better car hopping (predicts the ball), nitrous bars for every car on screen
 - Neon removed; gentler rumble with a vibration toggle on the phone
+
+## Update 11
+- Look system: Arcade Strikers (default), Vibrant broadcast, Storybook, Sunset arcade (menu: Look)
+- Arcade Strikers: warm key light with sky-blue shadows, teal rim, pink/teal boards, ink outlines and toon shading on cars, ball and goals, open sky with clouds
+- Modern goals with team-colour bands and a net grid; thicker pitch lines; impact sparks
+- Dev: --lineup-cars and --lineup-goals preview modes (assets/options not committed)
