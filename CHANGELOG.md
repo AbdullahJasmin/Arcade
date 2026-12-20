@@ -51,3 +51,11 @@
 - Phone join: smarter address choice, other addresses listed, "page opened" indicator, slower close so pages load fully
 - Stadium rebuilt as a curved bowl with roof, floodlight masts with light beams, city skyline
 - Lighting: AgX tonemap, colour grading, coloured rim light, depth of field on the crowd, vignette
+
+## Update 10
+- Bigger arena (128 x 80) with rounded corners the ball bounces off; max 4 cars per side
+- Spikes all round the car: the ball sticks anywhere on it; release only appears when holding the ball
+- Goal replay, pause from the phone, match summary with Play again
+- Random bot names; bots mix shooting, passing and dribbling, and collect nitrous
+- Better car hopping (predicts the ball), nitrous bars for every car on screen
+- Neon removed; gentler rumble with a vibration toggle on the phone

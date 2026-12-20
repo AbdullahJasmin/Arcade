@@ -9,6 +9,10 @@ form{flex-direction:column}input,button,select{font:inherit;padding:14px;border-
 #stick{width:min(38vw,62vh);aspect-ratio:1;border-radius:50%;background:#ffffff18;position:relative;touch-action:none;flex:none}
 #nub{position:absolute;left:30%;top:30%;width:40%;height:40%;border-radius:50%;background:#fff8;pointer-events:none}
 canvas#radar{width:min(34vw,56vh);height:min(21vw,35vh);background:#ffffff10;border-radius:10px;align-self:center}
+#rel{visibility:hidden}
+#pz{position:fixed;top:10px;right:10px;width:96px;height:44px;border-radius:12px;background:#ffffff40;font-size:14px;color:#fff}
+#vb{position:fixed;top:10px;left:116px;width:64px;height:44px;border-radius:12px;background:#ffffff20;font-size:18px;color:#fff}
+#over{position:fixed;inset:0;background:#14172bdd;display:none;align-items:center;justify-content:center;flex-direction:column;gap:16px;z-index:5;font-size:26px}
 #sw{position:fixed;top:10px;left:10px;width:96px;height:44px;border-radius:12px;background:#8fd8ff;font-size:14px}
 #btns{display:flex;flex-direction:column;align-items:flex-end;gap:3vh}#row{display:flex;gap:4vw}
 .b{border-radius:50%;display:flex;align-items:center;justify-content:center;touch-action:none;color:#14172b;font-size:15px}
@@ -22,19 +26,26 @@ canvas#radar{width:min(34vw,56vh);height:min(21vw,35vh);background:#ffffff10;bor
 <div id="pad"><div id="stick"><div id="nub"></div></div>
 <canvas id="radar" width="340" height="210"></canvas>
 <div class="b" id="sw">SWITCH</div>
+<div class="b" id="pz">PAUSE</div>
+<div class="b" id="vb">📳</div>
+<div id="over"><div>Match over</div><div class="b" id="again" style="width:220px;height:70px;border-radius:14px;background:#ffd84d;font-size:22px">PLAY AGAIN</div></div>
 <div id="btns"><div id="row"><div class="b" id="rel">RELEASE</div><div class="b" id="jump">JUMP</div></div><div class="b" id="boost"><span id="bm">BOOST</span></div></div></div>
 <script>
 const $ = s => document.querySelector(s), st = {x: 0, y: 0, boost: false, jump: false, release: false};
 let ws, finger = null, id = Math.random().toString(36).slice(2);
 try { id = sessionStorage.id || (sessionStorage.id = id); } catch {}
 const send = () => ws && ws.readyState === 1 && ws.send(JSON.stringify(st));
-const buzz = ms => navigator.vibrate && navigator.vibrate(ms);
+let vib = true;
+const buzz = ms => vib && navigator.vibrate && navigator.vibrate(Math.max(4, Math.round(ms * 0.5)));
+function tap(flag) { st[flag] = true; send(); st[flag] = false; }
 function connect() {
   ws = new WebSocket(`ws://${location.hostname}:${+location.port + 1}`);
   ws.onopen = () => ws.send(JSON.stringify({join: 1, id, name: $('#nick').value, team: +$('#team').value}));
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.buzz) buzz(m.buzz);
+    if (m.held !== undefined) $('#rel').style.visibility = m.held ? 'visible' : 'hidden';
+    if (m.over !== undefined) $('#over').style.display = m.over ? 'flex' : 'none';
     if (m.radar) {
       const c = $('#radar'), g = c.getContext('2d'), sx = c.width / (2 * m.hx), sz = c.height / (2 * m.hz);
       g.clearRect(0, 0, c.width, c.height);
@@ -65,6 +76,9 @@ function move(e) {
 stick.onpointerdown = e => { finger = e.pointerId; stick.setPointerCapture(finger); move(e); };
 stick.onpointermove = move;
 stick.onpointerup = stick.onpointercancel = e => { if (e.pointerId === finger) { finger = null; set(0, 0); } };
+$('#pz').onpointerdown = () => tap('pause');
+$('#again').onpointerdown = () => tap('restart');
+$('#vb').onclick = () => { vib = !vib; $('#vb').textContent = vib ? '📳' : '🔕'; };
 $('#sw').onpointerdown = () => { st.switch = true; buzz(12); send(); st.switch = false; };
 for (const k of ['boost', 'jump', 'rel']) {
   const el = $('#' + k), name = k === 'rel' ? 'release' : k;

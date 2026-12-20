@@ -1,16 +1,17 @@
 extends Node3D
 # Spike Ball. Phones join over Wi-Fi (net.gd); keyboard players are optional.
 
-const HX := 48.0   # half length of pitch
-const HZ := 30.0   # half width
-const GW := 8.0    # half width of goal mouth
-const GH := 6.0
+const HX := 64.0   # half length of pitch
+const HZ := 40.0   # half width
+const GW := 10.0    # half width of goal mouth
+const GH := 7.0
 const SPEED := 18.0
 const BOOSTSPEED := 40.0
 const BOOST_MAX := 100.0
-const CEIL := 30.0
+const CEIL := 36.0
 const QR := preload("res://qr.gd")
 const GRAVITY := 22.0
+const CORNER_R := 12.0
 const JUMP := 10.0
 const DEMO_SPEED := 30.0
 const RED := Color("ff4d61")
@@ -48,6 +49,31 @@ var address := ""
 var pads := []
 var rim: DirectionalLight3D
 var board: Label3D
+var turf_path := "res://assets/grass.jpg"
+var cam_h := 1.0
+var used_names := []
+var rec := []
+var replaying := false
+var replay_f := 0.0
+var goal_pending := false
+var paused := false
+var ended := false
+var match_len := 180.0
+var last_touch := -1
+var summary_panel: PanelContainer
+var summary_grid: GridContainer
+var summary_title: Label
+var summary_sub: Label
+var pause_label: Label
+var replay_bars: Control
+var boost_l: VBoxContainer
+var boost_r: VBoxContainer
+var ground_mat: StandardMaterial3D
+var crowd_material: ShaderMaterial
+var skyline_mat: ShaderMaterial
+var beams := []
+var banks := []
+var panel_mats := []
 var cam_attr: CameraAttributesPractical
 var conn_label: Label
 var alt_label: Label
@@ -142,27 +168,6 @@ func line(a: Vector2, b: Vector2):
 	var d := (b - a).abs() + Vector2(0.2, 0.2)
 	box(self, Vector3(d.x, 0.04, d.y), Vector3(c.x, 0.02, c.y), mat(Color("eefff4"), 0.2))
 
-func set_sky(i: int):
-	var night := i == 0
-	var sky := PanoramaSkyMaterial.new()
-	sky.panorama = load("res://assets/night.hdr" if night else "res://assets/sunset.hdr")
-	env.sky = Sky.new()
-	env.sky.sky_material = sky
-	env.background_mode = Environment.BG_SKY
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.8 if night else 0.8
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.ssao_enabled = true
-	env.glow_intensity = 0.6 if night else 0.3
-	sun.light_color = Color("b9c8ff") if night else Color("ffc08a")
-	sun.light_energy = 1.6 if night else 1.8
-	rim.light_color = Color("5a8bff") if night else Color("ff7a9c")
-	rim.light_energy = 1.2 if night else 0.8
-	env.tonemap_exposure = 1.1
-	sun.rotation_degrees = Vector3(-55 if night else -28, 25 if night else 55, 0)
-
-# ---------- menu and HUD ----------
 func option(parent: Node, title: String, items: Array, chosen := 0) -> OptionButton:
 	var row := HBoxContainer.new()
 	var l := Label.new()
@@ -219,6 +224,7 @@ func make_hud():
 	hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	hint.position = Vector2(16, 690)
 	layer.add_child(hint)
+	build_overlays(layer)
 
 func add_car(id: String, player_name: String, team: int, kb := -1) -> Dictionary:
 	var n := Node3D.new()
@@ -229,10 +235,20 @@ func add_car(id: String, player_name: String, team: int, kb := -1) -> Dictionary
 	model.position.y = 0.1
 	n.add_child(model)
 	var spikes := Node3D.new()
-	spikes.position = Vector3(1.5, 0.72, 0)
 	n.add_child(spikes)
-	for z in [-0.6, -0.3, 0.0, 0.3, 0.6]:
-		part(spikes, cyl(0.0, 0.075, 0.7), Vector3(0.35, 0, z), mat(Color("e8edff"), 0, 0.2), Vector3(0, 0, -90))
+	var spike_nodes := []
+	var spike_mat := mat(Color("e8edff"), 0, 0.2)
+	for sp in [[Vector3(1.9, 0.8, 0.55), Vector3(1, 0.2, 0)], [Vector3(1.9, 0.8, -0.55), Vector3(1, 0.2, 0)],
+			[Vector3(-1.9, 0.8, 0.55), Vector3(-1, 0.2, 0)], [Vector3(-1.9, 0.8, -0.55), Vector3(-1, 0.2, 0)],
+			[Vector3(0.6, 1.5, 0), Vector3(0, 1, 0)], [Vector3(-0.6, 1.45, 0), Vector3(0, 1, 0)], [Vector3(0, 1.5, 0.5), Vector3(0, 1, 0.3)], [Vector3(0, 1.5, -0.5), Vector3(0, 1, -0.3)],
+			[Vector3(0.9, 0.8, 1.05), Vector3(0, 0, 1)], [Vector3(-0.9, 0.8, 1.05), Vector3(0, 0, 1)], [Vector3(0.0, 0.8, 1.1), Vector3(0, 0, 1)],
+			[Vector3(0.9, 0.8, -1.05), Vector3(0, 0, -1)], [Vector3(-0.9, 0.8, -1.05), Vector3(0, 0, -1)], [Vector3(0.0, 0.8, -1.1), Vector3(0, 0, -1)]]:
+		var pivot := Node3D.new()
+		pivot.position = sp[0]
+		pivot.basis = Basis(Quaternion(Vector3.UP, sp[1].normalized()))
+		part(pivot, cyl(0.0, 0.09, 0.8), Vector3(0, 0.4, 0), spike_mat)
+		spikes.add_child(pivot)
+		spike_nodes.append(pivot)
 	var flame := CPUParticles3D.new()
 	var dot := SphereMesh.new()
 	dot.radius = 0.22
@@ -300,7 +316,7 @@ func add_car(id: String, player_name: String, team: int, kb := -1) -> Dictionary
 	var tag := label(self, player_name, Vector3.ZERO, 56, Color.WHITE)
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	var c := {"uid": next_uid, "id": id, "name": player_name, "kb": kb, "team": team, "node": n, "spikes": spikes, "flame": flame, "smoke": smoke, "bar": bar, "tag": tag,
-		"vel": Vector3.ZERO, "vy": 0.0, "cool": 0.0, "no_catch": 0.0, "hit": 0.0, "stun": 0.0, "mode": 0, "wall_n": Vector3.ZERO, "driver": "", "slot": 0, "jumps": 0, "jump_held": false, "air_t": 0.0, "spin_axis": Vector3.UP, "spin_left": 0.0, "spin_rate": 0.0, "boost": 33.0, "boosting": false, "engine": eng, "bsnd": bsnd, "bbar": bbar, "hp": 100.0, "dead": false, "respawn": 0.0,
+		"vel": Vector3.ZERO, "vy": 0.0, "cool": 0.0, "no_catch": 0.0, "hit": 0.0, "stun": 0.0, "spike_nodes": spike_nodes, "spike_s": 0.12, "carry_off": Vector3(2.9, 0.95, 0), "bot_name": player_name, "plan": 0, "plan_start": 0.0, "aim_z": 0.0, "stats": {"goals": 0, "demos": 0, "deaths": 0, "orbs": 0, "poss": 0.0}, "mode": 0, "wall_n": Vector3.ZERO, "driver": "", "slot": 0, "jumps": 0, "jump_held": false, "air_t": 0.0, "spin_axis": Vector3.UP, "spin_left": 0.0, "spin_rate": 0.0, "boost": 33.0, "boosting": false, "engine": eng, "bsnd": bsnd, "bbar": bbar, "hp": 100.0, "dead": false, "respawn": 0.0,
 		"input": {"x": 0.0, "z": 0.0, "boost": false, "jump": false, "release": false}}
 	next_uid += 1
 	tint(c, RED if team == 0 else BLUE)
@@ -353,6 +369,7 @@ func spawn(c: Dictionary):
 
 func kickoff():
 	carrier = null
+	last_touch = -1
 	ball.position = Vector3(0, 1.0, 0)
 	ball_vel = Vector3.ZERO
 	for c in cars:
@@ -424,67 +441,6 @@ func drop_ball(c: Dictionary, other: Dictionary):
 	other.no_catch = 0.3
 	carrier = null
 
-func move_ball(dt: float):
-	if carrier != null:
-		var c: Dictionary = carrier
-		held += dt
-		ball.position = c.node.position + c.node.basis.x * 2.9 + Vector3(0, 0.95, 0)
-		if held > 5.0 or c.input.release:
-			ball_vel = c.vel + c.node.basis.x * 16.0 + Vector3(0, 4, 0)
-			c.no_catch = 0.6
-			carrier = null
-	else:
-		ball_vel.y -= 14.0 * dt
-		ball_vel.x *= 1.0 - 0.4 * dt
-		ball_vel.z *= 1.0 - 0.4 * dt
-		ball.position += ball_vel * dt
-		if ball.position.y > CEIL - 1.0:
-			ball.position.y = CEIL - 1.0
-			ball_vel.y = -absf(ball_vel.y) * 0.6
-		ball.rotate_z(-ball_vel.x * dt)
-		ball.rotate_x(ball_vel.z * dt)
-		if ball.position.y < 1.0:
-			ball.position.y = 1.0
-			ball_vel.y = -ball_vel.y * 0.65 if ball_vel.y < -2 else 0.0
-		if absf(ball.position.z) > HZ - 1.0:
-			ball.position.z = signf(ball.position.z) * (HZ - 1.0)
-			ball_vel.z = -ball_vel.z
-		for c in cars:
-			if c.dead:
-				continue
-			var loc: Vector3 = c.node.basis.inverse() * (ball.position - c.node.position)
-			# Only a ball that meets the spikes squarely is caught
-			if spike_rush and c.no_catch <= 0 and loc.x > 1.5 and loc.x < 3.4 and absf(loc.z) < 1.1 and loc.y > 0.2 and loc.y < 2.2:
-				carrier = c
-				held = 0.0
-				buzz(c, 60)
-				sfx("catch", c.node.position, 0.0)
-				shake(0.15)
-				break
-			# Anywhere else on the car the ball just bounces off
-			for off in [-0.9, 0.9]:
-				var centre: Vector3 = c.node.position + c.node.basis.x * off + Vector3(0, 0.8, 0)
-				var away: Vector3 = ball.position - centre
-				if away.length() < 2.0 and away.length() > 0.01:
-					var dir := away.normalized()
-					ball_vel = dir * (7.0 + c.vel.length() * 0.9) + Vector3(0, 2.5, 0)
-					ball.position = centre + dir * 2.0
-	if absf(ball.position.x) > HX - 1.0:
-		if absf(ball.position.z) < GW and ball.position.y < GH:
-			var team := 0 if ball.position.x > 0 else 1
-			score[team] += 1
-			banner.text = "GOAL!"
-			sfx("goal", Vector3.ZERO, 6.0)
-			shake(0.9)
-			slowmo(0.35, 0.9)
-			toast("GOAL for %s" % ("RED" if team == 0 else "BLUE"), RED if team == 0 else BLUE)
-			pause = 2.0
-			fire(Vector3(signf(ball.position.x) * HX, 3, 0), RED if team == 0 else BLUE)
-			carrier = null
-		elif carrier == null:
-			ball.position.x = signf(ball.position.x) * (HX - 1.0)
-			ball_vel.x = -ball_vel.x
-
 func _unhandled_input(e):
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode == KEY_Z: cam_mode = 1 - cam_mode
@@ -501,6 +457,7 @@ shader_type spatial;
 render_mode cull_disabled;
 uniform vec3 c1;
 uniform vec3 c2;
+uniform float day;
 varying vec3 wp;
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
@@ -512,8 +469,8 @@ void fragment() {
 	vec3 col = mix(c1, c2, step(0.5, h(g + 7.0)));
 	float body = smoothstep(0.5, 0.18, length(f - vec2(0.5, 0.42)));
 	float pulse = 0.75 + 0.25 * sin(TIME * 3.0 + r * 40.0);
-	ALBEDO = vec3(0.025) + col * body * (0.15 + 0.35 * r);
-	EMISSION = col * body * 0.35 * pulse;
+	ALBEDO = vec3(0.025 + 0.12 * day) + col * body * (0.15 + 0.35 * r + 0.4 * day);
+	EMISSION = col * body * 0.35 * pulse * (1.0 - 0.85 * day);
 	ROUGHNESS = 1.0;
 }
 """
@@ -521,6 +478,7 @@ void fragment() {
 	m.shader = sh
 	m.set_shader_parameter("c1", Vector3(c1.r, c1.g, c1.b))
 	m.set_shader_parameter("c2", Vector3(c2.r, c2.g, c2.b))
+	m.set_shader_parameter("day", 0.0)
 	return m
 
 func no_shadow(n: MeshInstance3D) -> MeshInstance3D:
@@ -528,14 +486,21 @@ func no_shadow(n: MeshInstance3D) -> MeshInstance3D:
 	return n
 
 func build_arena():
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--turf="):
+			turf_path = "res://assets/turf/" + a.substr(7)
 	var world := WorldEnvironment.new()
 	env = Environment.new()
 	world.environment = env
 	env.glow_enabled = true
+	env.fog_enabled = true
+	env.fog_density = 0.0025
+	env.fog_aerial_perspective = 1.0
+	env.fog_sky_affect = 0.0
 	add_child(world)
 	sun = DirectionalLight3D.new()
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 140
+	sun.directional_shadow_max_distance = 180
 	add_child(sun)
 	cam = Camera3D.new()
 	cam.fov = 48
@@ -560,17 +525,18 @@ func build_arena():
 		var w := 2.0 * HX / 12.0
 		var g := StandardMaterial3D.new()
 		g.albedo_color = (Color("b9e6a8") if i % 2 else Color("6aa85c")).lerp(RED if i < 6 else BLUE, 0.16)
-		g.albedo_texture = load("res://assets/grass.jpg")
+		g.albedo_texture = load(turf_path)
 		g.roughness = 0.9
 		g.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		g.uv1_triplanar = true
 		g.uv1_world_triplanar = true
 		g.uv1_scale = Vector3.ONE * 0.18
 		box(self, Vector3(w, 0.4, HZ * 2), Vector3(-HX + w / 2 + i * w, -0.2, 0), g)
-	box(self, Vector3(600, 0.2, 600), Vector3(0, -0.5, 0), mat(Color("0d1024"), 0, 0.9))
+	ground_mat = mat(Color("0d1024"), 0, 0.9)
+	box(self, Vector3(600, 0.2, 600), Vector3(0, -0.5, 0), ground_mat)
 	for s in [-1.0, 1.0]:
 		var zone := RED if s < 0 else BLUE
-		box(self, Vector3(12, 0.03, 32), Vector3(s * (HX - 6.0), 0.03, 0), mat(Color(zone, 0.5), 0.6))
+		box(self, Vector3(12, 0.03, 32), Vector3(s * (HX - 6.0), 0.03, 0), mat(Color(zone, 0.28), 0.0))
 	line(Vector2(-HX, -HZ), Vector2(HX, -HZ))
 	line(Vector2(-HX, HZ), Vector2(HX, HZ))
 	line(Vector2(0, -HZ), Vector2(0, HZ))
@@ -592,24 +558,21 @@ func build_arena():
 			no_shadow(box(self, Vector3(0.2, CEIL, HZ - GW), Vector3(s * (HX + 0.1), CEIL / 2, z), glass))
 		no_shadow(box(self, Vector3(0.2, CEIL - GH, GW * 2), Vector3(s * (HX + 0.1), GH + (CEIL - GH) / 2, 0), glass))
 		var col: Color = RED if s < 0 else BLUE
-		var neon := mat(col, 2.5)
+		var neon := mat(Color("f2f4ff"), 0.0, 0.35)
 		for z in [-GW, GW]:
 			box(self, Vector3(0.3, GH, 0.3), Vector3(s * HX, GH / 2, z), neon)
 		box(self, Vector3(0.3, 0.3, GW * 2), Vector3(s * HX, GH, 0), neon)
-		box(self, Vector3(3.0, GH, GW * 2), Vector3(s * (HX + 1.6), GH / 2, 0), mat(Color(col, 0.2)))
-		no_shadow(box(self, Vector3(0.3, 0.3, HZ * 2), Vector3(s * HX, CEIL, 0), neon))
-		no_shadow(box(self, Vector3(HX, 0.3, 0.3), Vector3(s * HX / 2, CEIL, -HZ), neon))
-		for z in [-HZ]:
-			no_shadow(box(self, Vector3(0.4, CEIL, 0.4), Vector3(s * HX, CEIL / 2, z), mat(Color("2a3070"), 0.6)))
+		box(self, Vector3(3.0, GH, GW * 2), Vector3(s * (HX + 1.6), GH / 2, 0), mat(Color(1, 1, 1, 0.10)))
 	# LED boards along the walls
 	var names := ["ARCADE", "SPIKE BALL", "TURBO", "GOOOAL"]
 	for i in int(HX * 2.0 / 4.0):
 		var x := -HX + 2.0 + i * 4.0
 		for z in [-HZ - 0.9]:
-			var bm := mat(Color("2a3070"), 1.2)
+			var bm := mat(Color("1b2658"), 0.35)
 			box(self, Vector3(3.8, 0.8, 0.15), Vector3(x, 0.4, z), bm)
 			boards.append(bm)
 		label(self, names[i % 4], Vector3(x, 0.4, -HZ - 0.8), 56, Color.WHITE)
+	build_corners()
 	build_bowl()
 	build_lights_and_skyline()
 
@@ -772,12 +735,13 @@ func make_menu():
 	list.add_child(heading("SPIKE BALL", 44, Color("ffd84d")))
 	mode_pick = option(list, "Game mode", ["Spike Rush", "Classic soccer"])
 	len_pick = option(list, "Match length", ["1 minute", "3 minutes", "5 minutes"], 1)
-	sky_pick = option(list, "Lighting", ["Night", "Sunset"])
+	sky_pick = option(list, "Lighting", ["Night", "Sunset", "Day"])
 	sky_pick.item_selected.connect(set_sky)
-	per_pick = option(list, "Cars per side", ["1", "2", "3", "4", "5", "6", "8", "10"], 2)
+	per_pick = option(list, "Cars per side", ["1", "2", "3", "4"], 2)
 	kb_pick = option(list, "Keyboard players", ["0", "1 (WASD)", "2 (WASD + arrows)"], 0)
 	team_picks = [option(list, "Keyboard P1 team", ["Red", "Blue"], 0), option(list, "Keyboard P2 team", ["Red", "Blue"], 1)]
 	slider_row(list, "Camera zoom", 0.5, 2.0, zoom, func(v): zoom = v)
+	slider_row(list, "Camera height", 0.3, 1.5, cam_h, func(v): cam_h = v)
 	slider_row(list, "Volume", 0.0, 1.0, 0.8, func(v): AudioServer.set_bus_volume_db(0, linear_to_db(maxf(v, 0.001))))
 	slider_row(list, "Music", 0.0, 1.0, 0.5, func(v):
 		if music_player: music_player.volume_db = linear_to_db(maxf(v, 0.001)) - 6.0)
@@ -875,7 +839,7 @@ func drive(c: Dictionary, dt: float):
 		c.mode = 2
 		c.wall_n = -wall_out
 		c.vel = Vector3(0, minf(pre_v.length(), SPEED), 0)
-	n.position = lim
+	n.position = round_clamp(lim, 1.8)
 	c.flame.emitting = c.boosting
 
 # ---------- crashes: only a supersonic car demolishes ----------
@@ -884,12 +848,14 @@ func demolish(c: Dictionary, by: Dictionary):
 		return
 	c.dead = true
 	c.respawn = 1.0
+	c.stats.deaths += 1
+	by.stats.demos += 1
 	c.node.visible = false
 	fire(c.node.position + Vector3(0, 1, 0), Color("ff9f1c"))
 	sfx("crash", c.node.position, 4.0)
 	shake(0.7)
 	toast("%s demolished %s" % [by.name, c.name], Color("ff9f1c"))
-	buzz(c, 250)
+	buzz(c, 80)
 	if has_ball(c):
 		carrier = null
 		ball_vel = Vector3(0, 6, 0) + by.vel * 0.3
@@ -955,8 +921,9 @@ func grab_orbs(dt: float):
 			for c in cars:
 				if not c.dead and c.boost < BOOST_MAX and (c.node.position + Vector3(0, 0.8, 0)).distance_to(o.node.position) < 2.6:
 					c.boost = minf(BOOST_MAX, c.boost + 12.0)
+					c.stats.orbs += 1
 					sfx("pickup", o.node.position, -4.0)
-					buzz(c, 20)
+					buzz(c, 8)
 					taken = true
 					break
 		if taken or o.life <= 0.0:
@@ -981,52 +948,12 @@ func toast(text: String, col: Color):
 	tw.tween_property(toast_label, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(toast_label, "modulate:a", 0.0, 0.5).set_delay(1.0)
 
-func _process(dt):
-	clock += dt
-	if board:
-		board.text = "RED %d - %d BLUE" % [score[0], score[1]]
-	meter_t -= dt
-	for i in boards.size():
-		boards[i].emission = Color.from_hsv(fmod(clock * 0.05 + i * 0.015, 1.0), 0.55, 1.0)
-	ball_trail.emitting = carrier == null and ball_vel.length() > 10.0
-	for c in cars:
-		var speed: float = c.vel.length()
-		var live: bool = not c.dead and not menu.visible
-		c.engine.pitch_scale = 0.7 + speed / SPEED * 0.9 + (0.4 if c.boosting else 0.0)
-		c.engine.volume_db = (-10.0 + minf(speed, 18.0) * 0.2) if live else -80.0
-		if c.boosting and live:
-			if not c.bsnd.playing:
-				c.bsnd.play()
-		elif c.bsnd.playing:
-			c.bsnd.stop()
-		var near: bool = c.node.position.distance_to(ball.position) < 6.0
-		c.spikes.scale.x = lerpf(c.spikes.scale.x, 1.0 if (spike_rush and (near or has_ball(c))) else 0.12, 1.0 - exp(-14.0 * dt))
-		c.bar.visible = false
-		c.smoke.emitting = false
-		c.bbar.visible = not c.dead and c.driver != ""
-		c.tag.visible = not c.dead and c.driver != ""
-		c.bbar.position = c.node.position + Vector3(0, 2.9, 0)
-		c.tag.position = c.node.position + Vector3(0, 3.6, 0)
-		c.bbar.scale.x = maxf(c.boost, 1.0) / 100.0
-		if meter_t <= 0.0 and c.id != "":
-			net.send(c.id, {"meter": int(c.boost)})
-	if meter_t <= 0.0:
-		meter_t = 0.1
-		var pts := []
-		for c in cars:
-			if not c.dead:
-				pts.append([int(c.node.position.x), int(c.node.position.z), c.team, c.uid])
-		for key in humans:
-			if humans[key].kb < 0:
-				net.send(key, {"radar": pts, "ball": [int(ball.position.x), int(ball.position.z)], "me": humans[key].ctrl, "hx": HX, "hz": HZ})
-	cam_update(dt)
-
 func cam_update(dt: float):
-	var want := Vector3(0, 80, 85)
+	var want := Vector3(0, 115, 120)
 	var aim := Vector3(0, -1, 3)
 	if cam_mode == 1:
 		aim = Vector3(clampf(ball.position.x, -HX + 16, HX - 16), clampf(ball.position.y * 0.4, 0.0, 8.0), clampf(ball.position.z, -HZ + 8, HZ - 8))
-		want = aim + Vector3(0, 18, 30) * zoom
+		want = aim + Vector3(0, 20.0 * cam_h, 34) * zoom
 	var k := 1.0 - exp(-4.0 * dt)
 	cam.position = cam.position.lerp(want, k)
 	look = look.lerp(aim, k)
@@ -1091,10 +1018,13 @@ func take(key: String, c: Dictionary):
 	c.id = key if h.kb < 0 else ""
 	h.ctrl = c.uid
 	c.tag.text = h.name
+	c.tag.modulate = Color(1.0, 0.95, 0.5)
 
 func release(c: Dictionary):
 	c.driver = ""
 	c.id = ""
+	c.tag.text = c.bot_name
+	c.tag.modulate = Color(1, 1, 1, 0.65)
 
 func closest_free(team: int, exclude):
 	var best = null
@@ -1119,41 +1049,7 @@ func assign_humans():
 func swap_car(key: String, cur: Dictionary, best: Dictionary):
 	release(cur)
 	take(key, best)
-	buzz(best, 60)
-
-func auto_switch(dt: float):
-	switch_t -= dt
-	if switch_t > 0.0:
-		return
-	switch_t = 0.4
-	for key in humans:
-		var h: Dictionary = humans[key]
-		var cur = find_uid(h.ctrl)
-		if cur == null:
-			continue
-		var best = closest_free(h.team, cur)
-		if best != null and (cur.dead or cur.node.position.distance_to(ball.position) - best.node.position.distance_to(ball.position) > 8.0):
-			swap_car(key, cur, best)
-
-func manual_switch(key: String):
-	var h: Dictionary = humans[key]
-	var cur = find_uid(h.ctrl)
-	var best = closest_free(h.team, cur)
-	if cur != null and best != null:
-		swap_car(key, cur, best)
-
-func build_roster():
-	for c in cars.duplicate():
-		remove_car(c)
-	var names := ["Red", "Blue"]
-	for team in 2:
-		for i in per_side:
-			var c := add_car("", "%s %d" % [names[team], i + 1], team)
-			c.slot = i
-	for key in humans:
-		humans[key].ctrl = -1
-	assign_humans()
-	refresh_lobby()
+	buzz(best, 30)
 
 func on_join(id: String, player_name: String, team: int):
 	if humans.has(id):
@@ -1162,7 +1058,7 @@ func on_join(id: String, player_name: String, team: int):
 		humans[id] = {"name": player_name, "team": clampi(team, 0, 1), "ctrl": -1, "kb": -1, "input": {"x": 0.0, "z": 0.0, "boost": false, "jump": false, "release": false}}
 	assign_humans()
 	refresh_lobby()
-	net.send(id, {"buzz": 40})
+	net.send(id, {"buzz": 25})
 
 func on_left(id: String):
 	if humans.has(id):
@@ -1171,13 +1067,6 @@ func on_left(id: String):
 			release(c)
 		humans.erase(id)
 		refresh_lobby()
-
-func on_controls(id: String, d: Dictionary):
-	if not humans.has(id):
-		return
-	humans[id].input = {"x": float(d.get("x", 0.0)), "z": float(d.get("y", 0.0)), "boost": bool(d.get("boost", false)), "jump": bool(d.get("jump", false)), "release": bool(d.get("release", false))}
-	if d.get("switch", false):
-		manual_switch(id)
 
 func update_chasers():
 	for team in 2:
@@ -1190,72 +1079,6 @@ func update_chasers():
 					bd = d
 					best = c.uid
 		chasers[team] = best
-
-func ai_input(c: Dictionary) -> Dictionary:
-	var inp := {"x": 0.0, "z": 0.0, "boost": false, "jump": false, "release": false}
-	if c.dead:
-		return inp
-	var goal := Vector3(HX if c.team == 0 else -HX, 0, 0)
-	var my: Vector3 = c.node.position
-	var target := Vector3.ZERO
-	var chaser: bool = chasers[c.team] == c.uid
-	if has_ball(c):
-		target = goal
-		var to_goal := (goal - my)
-		to_goal.y = 0.0
-		if to_goal.length() < 26.0 and c.node.basis.x.dot(to_goal.normalized()) > 0.9:
-			inp.release = true
-	elif chaser:
-		target = ball.position
-	else:
-		var own_x := -HX if c.team == 0 else HX
-		var fz: float = ((c.slot % 5) - 2.0) * (HZ * 2.0 / 6.0)
-		target = Vector3(lerpf(own_x * 0.55, ball.position.x, clampf(0.25 + c.slot * 0.08, 0.0, 0.9)), 0, fz)
-	var d := target - my
-	d.y = 0.0
-	if d.length() > 1.5:
-		var dir := d.normalized()
-		inp.x = dir.x
-		inp.z = dir.z
-	inp.boost = chaser and d.length() > 30.0
-	return inp
-
-func _physics_process(dt):
-	if Input.is_key_pressed(KEY_ESCAPE):
-		menu.show()
-	if menu.visible:
-		return
-	for key in humans:
-		var h: Dictionary = humans[key]
-		if h.kb >= 0:
-			var k: Array = KB[h.kb]
-			h.input = {"x": key_axis(k[3]) - key_axis(k[2]), "z": key_axis(k[1]) - key_axis(k[0]), "boost": key_axis(k[5]) > 0, "jump": key_axis(k[4]) > 0, "release": key_axis(k[6]) > 0}
-	var left := int(ceil(maxf(time_left, 0)))
-	score_label.text = "RED %d    %d:%02d    %d BLUE" % [score[0], left / 60, left % 60, score[1]]
-	if time_left <= 0:
-		banner.text = "DRAW!" if score[0] == score[1] else ("RED WINS!" if score[0] > score[1] else "BLUE WINS!")
-		return
-	if pause > 0:
-		pause -= dt
-		if pause <= 0:
-			banner.text = ""
-			kickoff()
-		return
-	time_left -= dt
-	update_chasers()
-	auto_switch(dt)
-	for c in cars:
-		c.input = humans[c.driver].input if (c.driver != "" and humans.has(c.driver)) else ai_input(c)
-		if c.dead:
-			c.respawn -= dt
-			if c.respawn <= 0.0:
-				spawn(c)
-		else:
-			drive(c, dt)
-	collide()
-	spawn_orbs(dt)
-	grab_orbs(dt)
-	move_ball(dt)
 
 func key_axis(k: int) -> float:
 	return 1.0 if Input.is_physical_key_pressed(k) else 0.0
@@ -1272,57 +1095,6 @@ func refresh_lobby():
 		l.add_theme_font_size_override("font_size", 22)
 		lobby_box.add_child(l)
 
-func start_match():
-	spike_rush = mode_pick.selected == 0
-	per_side = [1, 2, 3, 4, 5, 6, 8, 10][per_pick.selected]
-	for key in humans.keys():
-		if key.begins_with("kb"):
-			humans.erase(key)
-	for i in kb_pick.selected:
-		humans["kb%d" % i] = {"name": "P%d" % (i + 1), "team": team_picks[i].selected, "ctrl": -1, "kb": i, "input": {"x": 0.0, "z": 0.0, "boost": false, "jump": false, "release": false}}
-	build_roster()
-	score = [0, 0]
-	time_left = [60.0, 180.0, 300.0][len_pick.selected]
-	pause = 0.0
-	banner.text = ""
-	menu.hide()
-	kickoff()
-
-func screenshot():
-	set_physics_process(false)
-	menu.visible = "--menu" in OS.get_cmdline_user_args()
-	on_join("x", "Ann", 0)
-	on_join("y", "Raj", 1)
-	kickoff()
-	cars[0].node.position = Vector3(-9, 0, 4)
-	cars[0].node.rotation.y = 0.35
-	cars[1].node.position = Vector3(-22, 0, -12)
-	cars[2].node.position = Vector3(-30, 0, 14)
-	cars[3].node.position = Vector3(16, 0, -6)
-	cars[4].node.position = Vector3(6, 0, 12)
-	cars[5].node.position = Vector3(30, 0, -14)
-	var wc: Dictionary = cars[3]
-	wc.node.position = Vector3(10, 9, -HZ + 0.15)
-	wc.mode = 2
-	wc.wall_n = Vector3(0, 0, 1)
-	wc.vel = Vector3(0, 6, 0)
-	drive_wall(wc, 0.016)
-	carrier = cars[0]
-	ball.position = cars[0].node.position + cars[0].node.basis.x * 2.9 + Vector3(0, 0.95, 0)
-	cars[0].flame.emitting = true
-	score_label.text = "RED 0    3:00    0 BLUE"
-	for i in 30:
-		await get_tree().process_frame
-	if "--wide" in OS.get_cmdline_user_args():
-		cam_mode = 0
-		zoom = 1.0
-	cam_update(10.0)
-	for i in 10:
-		await get_tree().process_frame
-	get_viewport().get_texture().get_image().save_png("/tmp/shot.png")
-	get_tree().quit()
-
-# ---------- finding the address phones should use ----------
 func local_ips() -> Array:
 	var wifi := []
 	var other := []
@@ -1381,7 +1153,8 @@ func build_bowl():
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
-	mi.material_override = crowd_mat(Color("ffb35c"), Color("8fb4ff"))
+	crowd_material = crowd_mat(Color("ffb35c"), Color("8fb4ff"))
+	mi.material_override = crowd_material
 	add_child(mi)
 	# Roof over the far stand with a glowing front edge
 	var rs := SurfaceTool.new()
@@ -1391,7 +1164,7 @@ func build_bowl():
 	for i in steps:
 		var a := lerpf(PI + 0.35, TAU - 0.35, float(i) / steps)
 		var b := lerpf(PI + 0.35, TAU - 0.35, float(i + 1) / steps)
-		quad(rs, v3(ring_pt(14.0, a), 21.0), v3(ring_pt(14.0, b), 21.0), v3(ring_pt(36.0, b), 24.0), v3(ring_pt(36.0, a), 24.0))
+		quad(rs, v3(ring_pt(14.0, a), 21.0), v3(ring_pt(14.0, b), 21.0), v3(ring_pt(22.0, b), 21.8), v3(ring_pt(22.0, a), 21.8))
 		quad(es, v3(ring_pt(14.0, a), 20.4), v3(ring_pt(14.0, b), 20.4), v3(ring_pt(14.0, b), 21.2), v3(ring_pt(14.0, a), 21.2))
 	rs.generate_normals()
 	var rm := MeshInstance3D.new()
@@ -1432,7 +1205,9 @@ func build_lights_and_skyline():
 			var base := Vector3(sx * (HX + 10.0), 0, sz * (HZ + 12.0))
 			box(self, Vector3(1.0, 30, 1.0), base + Vector3(0, 15, 0), mat(Color("1a1d3a"), 0, 0.4))
 			var bank := base + Vector3(0, 31, 0)
-			var panel := box(self, Vector3(9, 5, 0.6), bank, mat(Color("fff6e0"), 4.0))
+			var pm := mat(Color("fff6e0"), 4.0)
+			panel_mats.append(pm)
+			var panel := box(self, Vector3(9, 5, 0.6), bank, pm)
 			panel.look_at_from_position(bank, Vector3(0, 0, 0), Vector3.UP)
 			var pivot := Node3D.new()
 			add_child(pivot)
@@ -1445,29 +1220,34 @@ func build_lights_and_skyline():
 			cone.position = Vector3(0, 0, -length / 2.0)
 			cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			pivot.add_child(cone)
+			beams.append(cone)
 			var sp := SpotLight3D.new()
 			sp.spot_range = 90
 			sp.spot_angle = 28
 			sp.light_energy = 10
 			sp.light_color = RED.lerp(Color.WHITE, 0.6) if sx < 0 else BLUE.lerp(Color.WHITE, 0.6)
 			add_child(sp)
+			banks.append(sp)
 			sp.look_at_from_position(bank, Vector3(sx * 8.0, 0, 0), Vector3.UP)
 	# City skyline with lit windows
 	var sh := Shader.new()
 	sh.code = """
 shader_type spatial;
+uniform float day;
 varying vec3 wp;
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	vec2 g = floor(vec2(wp.x + wp.z, wp.y) * vec2(0.45, 0.3));
 	float on = step(0.6, h(g));
-	ALBEDO = vec3(0.02, 0.03, 0.07);
-	EMISSION = vec3(1.0, 0.78, 0.45) * on * (0.4 + 0.5 * h(g + 3.0));
+	ALBEDO = mix(vec3(0.02, 0.03, 0.07), vec3(0.5, 0.55, 0.65), day) * (1.0 - 0.45 * on * day);
+	EMISSION = vec3(1.0, 0.78, 0.45) * on * (0.4 + 0.5 * h(g + 3.0)) * (1.0 - day);
 }
 """
 	var bm := ShaderMaterial.new()
 	bm.shader = sh
+	bm.set_shader_parameter("day", 0.0)
+	skyline_mat = bm
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
 	for i in 90:
@@ -1477,3 +1257,725 @@ void fragment() {
 		var w := rng.randf_range(10.0, 24.0)
 		var b := box(self, Vector3(w, hgt, w), Vector3(cos(a) * r * 1.3, hgt / 2.0 - 2.0, sin(a) * r), bm)
 		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+# ---------- lighting modes: night, sunset, day ----------
+func set_sky(i: int):
+	var night := i == 0
+	var day := i == 2
+	if day:
+		var ps := PhysicalSkyMaterial.new()
+		ps.rayleigh_coefficient = 2.2
+		ps.mie_coefficient = 0.004
+		ps.turbidity = 9.0
+		ps.sun_disk_scale = 1.0
+		ps.ground_color = Color("7d8a96")
+		ps.energy_multiplier = 1.3
+		env.sky = Sky.new()
+		env.sky.sky_material = ps
+	else:
+		var pm := PanoramaSkyMaterial.new()
+		pm.panorama = load("res://assets/night.hdr" if night else "res://assets/sunset.hdr")
+		env.sky = Sky.new()
+		env.sky.sky_material = pm
+	env.background_mode = Environment.BG_SKY
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 1.0 if day else 0.8
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.0 if day else 1.1
+	env.ssao_enabled = true
+	env.glow_intensity = 0.15 if day else (0.6 if night else 0.3)
+	if day:
+		sun.light_color = Color("fff3df")
+		sun.light_energy = 2.4
+		sun.rotation_degrees = Vector3(-50, 35, 0)
+		rim.light_color = Color("cfe3ff")
+		rim.light_energy = 0.3
+	elif night:
+		sun.light_color = Color("b9c8ff")
+		sun.light_energy = 1.6
+		sun.rotation_degrees = Vector3(-55, 25, 0)
+		rim.light_color = Color("5a8bff")
+		rim.light_energy = 1.2
+	else:
+		sun.light_color = Color("ffc08a")
+		sun.light_energy = 1.8
+		sun.rotation_degrees = Vector3(-28, 55, 0)
+		rim.light_color = Color("ff7a9c")
+		rim.light_energy = 0.8
+	ground_mat.albedo_color = Color("5d6773") if day else (Color("2a2236") if i == 1 else Color("0d1024"))
+	for b in beams:
+		b.visible = not day
+	for sp in banks:
+		sp.light_energy = 0.0 if day else 10.0
+	for pm2 in panel_mats:
+		pm2.emission_energy_multiplier = 0.5 if day else 4.0
+	var dv := 1.0 if day else 0.0
+	if crowd_material:
+		crowd_material.set_shader_parameter("day", dv)
+	if skyline_mat:
+		skyline_mat.set_shader_parameter("day", dv)
+
+# ---------- ball: carry anywhere on the car, rounded corners ----------
+func carry_dir(c: Dictionary) -> Vector3:
+	var off: Vector3 = c.carry_off
+	return (c.node.basis * (off - Vector3(clampf(off.x, -1.2, 1.2), 0.8, 0.0))).normalized()
+
+func round_clamp(p: Vector3, margin: float) -> Vector3:
+	if absf(p.x) > HX - CORNER_R and absf(p.z) > HZ - CORNER_R:
+		var cx := signf(p.x) * (HX - CORNER_R)
+		var cz := signf(p.z) * (HZ - CORNER_R)
+		var d := Vector2(p.x - cx, p.z - cz)
+		var maxd := CORNER_R - margin
+		if d.length() > maxd:
+			var n := d.normalized()
+			p.x = cx + n.x * maxd
+			p.z = cz + n.y * maxd
+	return p
+
+func wall_bounce():
+	var p := ball.position
+	if absf(p.x) > HX - CORNER_R and absf(p.z) > HZ - CORNER_R:
+		var cx := signf(p.x) * (HX - CORNER_R)
+		var cz := signf(p.z) * (HZ - CORNER_R)
+		var d := Vector2(p.x - cx, p.z - cz)
+		var maxd := CORNER_R - 1.0
+		if d.length() > maxd:
+			var n := d.normalized()
+			ball.position.x = cx + n.x * maxd
+			ball.position.z = cz + n.y * maxd
+			var vn := ball_vel.x * n.x + ball_vel.z * n.y
+			if vn > 0.0:
+				ball_vel.x -= 1.7 * vn * n.x
+				ball_vel.z -= 1.7 * vn * n.y
+		return
+	if absf(p.z) > HZ - 1.0:
+		ball.position.z = signf(p.z) * (HZ - 1.0)
+		ball_vel.z = -ball_vel.z
+
+func move_ball(dt: float):
+	if carrier != null:
+		var c: Dictionary = carrier
+		held += dt
+		c.stats.poss += dt
+		ball.position = c.node.position + c.node.basis * c.carry_off
+		if held > 6.0 or c.input.release:
+			ball_vel = c.vel + carry_dir(c) * 16.0 + Vector3(0, 4, 0)
+			c.no_catch = 0.6
+			carrier = null
+	else:
+		ball_vel.y -= 14.0 * dt
+		ball_vel.x *= 1.0 - 0.4 * dt
+		ball_vel.z *= 1.0 - 0.4 * dt
+		ball.position += ball_vel * dt
+		if ball.position.y > CEIL - 1.0:
+			ball.position.y = CEIL - 1.0
+			ball_vel.y = -absf(ball_vel.y) * 0.6
+		ball.rotate_z(-ball_vel.x * dt)
+		ball.rotate_x(ball_vel.z * dt)
+		if ball.position.y < 1.0:
+			ball.position.y = 1.0
+			ball_vel.y = -ball_vel.y * 0.65 if ball_vel.y < -2 else 0.0
+		wall_bounce()
+		for c in cars:
+			if c.dead or c.no_catch > 0.0:
+				continue
+			var loc: Vector3 = c.node.basis.inverse() * (ball.position - c.node.position)
+			var axis_pt := Vector3(clampf(loc.x, -1.2, 1.2), 0.8, 0.0)
+			var rel := loc - axis_pt
+			var dist := rel.length()
+			if dist > 2.1 or dist < 0.01:
+				continue
+			last_touch = c.uid
+			if spike_rush:
+				carrier = c
+				held = 0.0
+				c.carry_off = axis_pt + rel.normalized() * 2.0
+				if c.driver == "":
+					c.plan = [0, 0, 1, 2][randi() % 4]
+					c.plan_start = clock
+					c.aim_z = randf_range(-7.0, 7.0)
+				buzz(c, 25)
+				sfx("catch", c.node.position, 0.0)
+				shake(0.15)
+				break
+			else:
+				var dir: Vector3 = (c.node.basis * rel).normalized()
+				ball_vel = dir * (7.0 + c.vel.length() * 0.9) + Vector3(0, 2.5, 0)
+				ball.position = c.node.position + c.node.basis * axis_pt + dir * 2.1
+	if absf(ball.position.x) > HX - 1.0:
+		if absf(ball.position.z) < GW and ball.position.y < GH:
+			var team := 0 if ball.position.x > 0 else 1
+			score[team] += 1
+			var who = find_uid(last_touch)
+			var who_txt := "RED" if team == 0 else "BLUE"
+			if who != null and who.team == team:
+				who.stats.goals += 1
+				who_txt = who.tag.text
+			sfx("goal", Vector3.ZERO, 6.0)
+			shake(0.9)
+			slowmo(0.35, 0.9)
+			toast("GOAL  %s" % who_txt, RED if team == 0 else BLUE)
+			fire(Vector3(signf(ball.position.x) * HX, 3, 0), RED if team == 0 else BLUE)
+			pause = 1.4
+			goal_pending = true
+			carrier = null
+		elif carrier == null:
+			ball.position.x = signf(ball.position.x) * (HX - 1.0)
+			ball_vel.x = -ball_vel.x
+
+func build_corners():
+	var fill := mat(Color("0f1226"), 0, 0.9)
+	var wallm := mat(Color("26306a"), 0.0, 0.5)
+	wallm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	fill.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var fs := SurfaceTool.new()
+	fs.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ws := SurfaceTool.new()
+	ws.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var c := Vector2(sx * (HX - CORNER_R), sz * (HZ - CORNER_R))
+			var base: float = atan2(sz, sx) - PI / 4.0
+			var corner := Vector3(sx * HX, 0.03, sz * HZ)
+			for i in 16:
+				var a: float = base + float(i) / 16.0 * PI / 2.0
+				var b: float = base + float(i + 1) / 16.0 * PI / 2.0
+				var pa := Vector3(c.x + CORNER_R * cos(a), 0.03, c.y + CORNER_R * sin(a))
+				var pb := Vector3(c.x + CORNER_R * cos(b), 0.03, c.y + CORNER_R * sin(b))
+				for v in [corner, pa, pb]:
+					fs.add_vertex(v)
+				quad(ws, pa, pb, pb + Vector3(0, 2.4, 0), pa + Vector3(0, 2.4, 0))
+	fs.generate_normals()
+	ws.generate_normals()
+	var f := MeshInstance3D.new()
+	f.mesh = fs.commit()
+	f.material_override = fill
+	add_child(f)
+	var w := MeshInstance3D.new()
+	w.mesh = ws.commit()
+	w.material_override = wallm
+	add_child(w)
+
+# ---------- bots ----------
+func bot_name() -> String:
+	var adj := ["Swift", "Mighty", "Cosmic", "Turbo", "Sneaky", "Jolly", "Rapid", "Lucky", "Wild", "Silent", "Frosty", "Dizzy", "Brave", "Cheeky", "Zesty"]
+	var noun := ["Falcon", "Panda", "Comet", "Tiger", "Piston", "Rocket", "Gecko", "Badger", "Raven", "Otter", "Cobra", "Mango", "Wombat", "Dingo", "Pixel"]
+	for i in 40:
+		var n := "%s %s" % [adj[randi() % adj.size()], noun[randi() % noun.size()]]
+		if not used_names.has(n):
+			used_names.append(n)
+			return n
+	return "Bot %d" % randi_range(100, 999)
+
+func build_roster():
+	for c in cars.duplicate():
+		remove_car(c)
+	used_names.clear()
+	for team in 2:
+		for i in per_side:
+			var c := add_car("", bot_name(), team)
+			c.slot = i
+			c.tag.modulate = Color(1, 1, 1, 0.65)
+	for key in humans:
+		humans[key].ctrl = -1
+	assign_humans()
+	build_boost_hud()
+	refresh_lobby()
+
+func best_mate(c: Dictionary):
+	var best = null
+	var bs := -1e9
+	var dirx := 1.0 if c.team == 0 else -1.0
+	for o in cars:
+		if o.team == c.team and o.uid != c.uid and not o.dead:
+			var d: float = o.node.position.distance_to(c.node.position)
+			if d > 8.0 and d < 50.0:
+				var sc: float = o.node.position.x * dirx - d * 0.3
+				if sc > bs:
+					bs = sc
+					best = o
+	return best
+
+func nearest_orb(p: Vector3):
+	var best = null
+	var bd := 35.0
+	for o in orbs:
+		var d: float = o.node.position.distance_to(p)
+		if d < bd:
+			bd = d
+			best = o
+	return best
+
+func ai_input(c: Dictionary) -> Dictionary:
+	var inp := {"x": 0.0, "z": 0.0, "boost": false, "jump": false, "release": false}
+	if c.dead:
+		return inp
+	var dirx := 1.0 if c.team == 0 else -1.0
+	var goal := Vector3(HX * dirx, 0, c.aim_z)
+	var my: Vector3 = c.node.position
+	var target := Vector3.ZERO
+	var chaser: bool = chasers[c.team] == c.uid
+	var role: int = c.slot % 3
+	if has_ball(c):
+		var plan: int = c.plan
+		if plan == 2 and clock - c.plan_start > 1.6:
+			plan = 0
+		var mate = best_mate(c) if plan == 1 else null
+		if plan == 1 and mate == null:
+			plan = 0
+		var aim_at := goal
+		target = goal
+		if plan == 2:
+			target = my + Vector3(0.6 * dirx, 0, 1.0 if my.z < 0.0 else -1.0) * 14.0
+		elif plan == 1:
+			aim_at = mate.node.position
+			target = aim_at
+		var to_aim := aim_at - my
+		to_aim.y = 0.0
+		if plan != 2 and to_aim.length() < (30.0 if plan == 0 else 42.0):
+			# swing the ball round to face the target, then let go
+			var cd := carry_dir(c)
+			var lo: Vector3 = c.node.basis.inverse() * cd
+			var want_yaw := atan2(-to_aim.z, to_aim.x) - atan2(-lo.z, lo.x)
+			inp.x = cos(want_yaw)
+			inp.z = -sin(want_yaw)
+			var cdh := Vector3(cd.x, 0, cd.z).normalized()
+			if cdh.dot(to_aim.normalized()) > 0.93:
+				inp.release = true
+			return inp
+	elif chaser:
+		target = ball.position
+		if carrier != null and carrier.team != c.team:
+			target = carrier.node.position
+	else:
+		var own_x := -HX * dirx
+		var fz: float = ((c.slot % 5) - 2.0) * (HZ * 2.0 / 6.0)
+		var t: float = [0.12, 0.45, 0.8][role]
+		target = Vector3(lerpf(own_x * 0.7, ball.position.x, t), 0, fz)
+		if role == 2:
+			target.x = clampf(ball.position.x + dirx * 10.0, -HX + 8.0, HX - 8.0)
+		if c.boost < 40.0:
+			var orb = nearest_orb(my)
+			if orb != null:
+				target = orb.node.position
+	var d := target - my
+	d.y = 0.0
+	if d.length() > 1.5:
+		var dir := d.normalized()
+		inp.x = dir.x
+		inp.z = dir.z
+	inp.boost = (chaser or role == 2) and d.length() > 30.0 and not has_ball(c)
+	return inp
+
+# ---------- switching cars: pick the best placed car ----------
+func switch_score(c: Dictionary) -> float:
+	var predicted := ball.position + (ball_vel * 0.6 if carrier == null else Vector3.ZERO)
+	var d: float = c.node.position.distance_to(predicted)
+	var facing: Vector3 = (predicted - c.node.position).normalized()
+	d -= 4.0 * maxf(c.node.basis.x.dot(facing), 0.0)
+	if carrier != null and carrier.uid == c.uid:
+		d -= 40.0
+	return d
+
+func best_for(h: Dictionary, exclude):
+	var best = null
+	var bs := 1e9
+	for c in cars:
+		if c.team == h.team and c.driver == "" and not c.dead and (exclude == null or c.uid != exclude.uid):
+			var sc := switch_score(c)
+			if sc < bs:
+				bs = sc
+				best = c
+	return best
+
+func auto_switch(dt: float):
+	switch_t -= dt
+	if switch_t > 0.0:
+		return
+	switch_t = 0.3
+	for key in humans:
+		var h: Dictionary = humans[key]
+		h["cool"] = float(h.get("cool", 0.0)) - 0.3
+		var cur = find_uid(h.ctrl)
+		if cur == null:
+			continue
+		if has_ball(cur) and not cur.dead:
+			continue
+		var best = best_for(h, cur)
+		if best == null:
+			continue
+		if cur.dead or (h.cool <= 0.0 and switch_score(cur) - switch_score(best) > 7.0):
+			swap_car(key, cur, best)
+			h.cool = 1.0
+
+func manual_switch(key: String):
+	var h: Dictionary = humans[key]
+	var cur = find_uid(h.ctrl)
+	var best = best_for(h, cur)
+	if cur != null and best != null:
+		swap_car(key, cur, best)
+		h["cool"] = 1.5
+
+func on_controls(id: String, d: Dictionary):
+	if not humans.has(id):
+		return
+	humans[id].input = {"x": float(d.get("x", 0.0)), "z": float(d.get("y", 0.0)), "boost": bool(d.get("boost", false)), "jump": bool(d.get("jump", false)), "release": bool(d.get("release", false))}
+	if d.get("switch", false):
+		manual_switch(id)
+	if d.get("pause", false):
+		toggle_pause()
+	if d.get("restart", false) and ended:
+		restart_match()
+
+# ---------- pause, replay, match end ----------
+func toggle_pause():
+	if replaying:
+		stop_replay()
+		return
+	if ended or menu.visible:
+		return
+	paused = not paused
+	pause_label.visible = paused
+
+func record_frame():
+	var fr := {"b": ball.position, "c": []}
+	for c in cars:
+		fr.c.append([c.node.global_transform, c.dead, c.boosting])
+	rec.append(fr)
+	if rec.size() > 420:
+		rec.pop_front()
+
+func start_replay():
+	if rec.size() < 60:
+		kickoff()
+		return
+	replaying = true
+	replay_f = float(maxi(0, rec.size() - 330))
+	replay_bars.show()
+	banner.text = ""
+	cam_mode = 1
+
+func play_replay():
+	replay_f += 0.6
+	var i := int(replay_f)
+	if i >= rec.size():
+		stop_replay()
+		return
+	var fr: Dictionary = rec[i]
+	ball.position = fr.b
+	for k in mini(cars.size(), fr.c.size()):
+		cars[k].node.global_transform = fr.c[k][0]
+		cars[k].node.visible = not fr.c[k][1]
+		cars[k].flame.emitting = fr.c[k][2]
+
+func stop_replay():
+	replaying = false
+	replay_bars.hide()
+	rec.clear()
+	kickoff()
+
+func cell(text: String, col: Color, head: bool) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.custom_minimum_size.x = 190 if text.length() > 8 or head and text == "Player" else 110
+	l.add_theme_font_size_override("font_size", 22)
+	l.add_theme_color_override("font_color", col)
+	return l
+
+func end_match():
+	ended = true
+	banner.text = ""
+	var tie: bool = score[0] == score[1]
+	summary_title.text = "DRAW!" if tie else ("RED WINS!" if score[0] > score[1] else "BLUE WINS!")
+	summary_title.add_theme_color_override("font_color", Color("ffd84d") if tie else (RED if score[0] > score[1] else BLUE))
+	summary_sub.text = "RED %d  -  %d BLUE" % [score[0], score[1]]
+	for ch in summary_grid.get_children():
+		ch.queue_free()
+	for h in ["Player", "Goals", "Demos", "Deaths", "Boost orbs", "Ball time"]:
+		summary_grid.add_child(cell(h, Color("8fd8ff"), true))
+	var list := cars.duplicate()
+	list.sort_custom(func(a, b): return a.stats.goals > b.stats.goals)
+	for c in list:
+		var col := RED if c.team == 0 else BLUE
+		for v in [c.tag.text, str(c.stats.goals), str(c.stats.demos), str(c.stats.deaths), str(c.stats.orbs), "%d s" % int(c.stats.poss)]:
+			summary_grid.add_child(cell(v, col, false))
+	summary_panel.show()
+	for key in humans:
+		if humans[key].kb < 0:
+			net.send(key, {"over": true})
+
+func restart_match():
+	ended = false
+	paused = false
+	pause_label.visible = false
+	summary_panel.hide()
+	score = [0, 0]
+	time_left = match_len
+	pause = 0.0
+	goal_pending = false
+	replaying = false
+	replay_bars.hide()
+	for c in cars:
+		c.stats = {"goals": 0, "demos": 0, "deaths": 0, "orbs": 0, "poss": 0.0}
+	rec.clear()
+	banner.text = ""
+	kickoff()
+	for key in humans:
+		if humans[key].kb < 0:
+			net.send(key, {"over": false})
+
+func start_match():
+	spike_rush = mode_pick.selected == 0
+	per_side = [1, 2, 3, 4][per_pick.selected]
+	match_len = [60.0, 180.0, 300.0][len_pick.selected]
+	for key in humans.keys():
+		if key.begins_with("kb"):
+			humans.erase(key)
+	for i in kb_pick.selected:
+		humans["kb%d" % i] = {"name": "P%d" % (i + 1), "team": team_picks[i].selected, "ctrl": -1, "kb": i, "input": {"x": 0.0, "z": 0.0, "boost": false, "jump": false, "release": false}}
+	build_roster()
+	menu.hide()
+	restart_match()
+
+func styled_button(text: String, col: Color) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(200, 60)
+	b.add_theme_font_size_override("font_size", 26)
+	b.add_theme_color_override("font_color", Color("10132b"))
+	for st in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = col if st == "normal" else (col.lightened(0.2) if st == "hover" else col.darkened(0.2))
+		sb.set_corner_radius_all(14)
+		b.add_theme_stylebox_override(st, sb)
+	return b
+
+func build_overlays(layer: CanvasLayer):
+	boost_l = VBoxContainer.new()
+	boost_l.position = Vector2(14, 110)
+	layer.add_child(boost_l)
+	boost_r = VBoxContainer.new()
+	boost_r.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	boost_r.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	boost_r.offset_right = -14
+	boost_r.offset_top = 110
+	layer.add_child(boost_r)
+	pause_label = heading("PAUSED", 90, Color.WHITE)
+	pause_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pause_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	pause_label.add_theme_constant_override("outline_size", 14)
+	pause_label.add_theme_color_override("font_outline_color", Color("10132b"))
+	pause_label.visible = false
+	layer.add_child(pause_label)
+	replay_bars = Control.new()
+	replay_bars.set_anchors_preset(Control.PRESET_FULL_RECT)
+	replay_bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for top in [true, false]:
+		var r := ColorRect.new()
+		r.color = Color.BLACK
+		r.set_anchors_preset(Control.PRESET_TOP_WIDE if top else Control.PRESET_BOTTOM_WIDE)
+		if top:
+			r.offset_bottom = 80
+		else:
+			r.offset_top = -80
+		replay_bars.add_child(r)
+	var rl := heading("● REPLAY", 40, Color("ff4d4d"))
+	rl.position = Vector2(30, 18)
+	replay_bars.add_child(rl)
+	replay_bars.hide()
+	layer.add_child(replay_bars)
+	summary_panel = panel()
+	summary_panel.set_anchors_preset(Control.PRESET_CENTER)
+	summary_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	summary_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 12)
+	summary_panel.add_child(sv)
+	summary_title = heading("", 56, Color("ffd84d"))
+	sv.add_child(summary_title)
+	summary_sub = heading("", 30, Color.WHITE)
+	sv.add_child(summary_sub)
+	summary_grid = GridContainer.new()
+	summary_grid.columns = 6
+	summary_grid.add_theme_constant_override("h_separation", 18)
+	sv.add_child(summary_grid)
+	var br := HBoxContainer.new()
+	br.alignment = BoxContainer.ALIGNMENT_CENTER
+	br.add_theme_constant_override("separation", 20)
+	var again := styled_button("PLAY AGAIN", Color("ffd84d"))
+	again.pressed.connect(restart_match)
+	br.add_child(again)
+	var back := styled_button("MENU", Color("8fd8ff"))
+	back.pressed.connect(func(): menu.show())
+	br.add_child(back)
+	sv.add_child(br)
+	summary_panel.hide()
+	layer.add_child(summary_panel)
+
+func build_boost_hud():
+	for bx in [boost_l, boost_r]:
+		for ch in bx.get_children():
+			ch.queue_free()
+	for c in cars:
+		var row := HBoxContainer.new()
+		var l := Label.new()
+		l.custom_minimum_size.x = 150
+		l.add_theme_font_size_override("font_size", 16)
+		l.add_theme_color_override("font_color", RED if c.team == 0 else BLUE)
+		l.add_theme_constant_override("outline_size", 6)
+		l.add_theme_color_override("font_outline_color", Color("10132b"))
+		var bar := ProgressBar.new()
+		bar.custom_minimum_size = Vector2(90, 12)
+		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		bar.show_percentage = false
+		bar.max_value = 100.0
+		var bg := StyleBoxFlat.new()
+		bg.bg_color = Color(0, 0, 0, 0.5)
+		bg.set_corner_radius_all(4)
+		var fg := StyleBoxFlat.new()
+		fg.bg_color = Color("ffb340")
+		fg.set_corner_radius_all(4)
+		bar.add_theme_stylebox_override("background", bg)
+		bar.add_theme_stylebox_override("fill", fg)
+		row.add_child(l)
+		row.add_child(bar)
+		(boost_l if c.team == 0 else boost_r).add_child(row)
+		c["row_label"] = l
+		c["row_bar"] = bar
+
+# ---------- main loops ----------
+func _physics_process(dt):
+	if Input.is_key_pressed(KEY_ESCAPE):
+		menu.show()
+	if menu.visible or paused:
+		return
+	for key in humans:
+		var h: Dictionary = humans[key]
+		if h.kb >= 0:
+			var k: Array = KB[h.kb]
+			h.input = {"x": key_axis(k[3]) - key_axis(k[2]), "z": key_axis(k[1]) - key_axis(k[0]), "boost": key_axis(k[5]) > 0, "jump": key_axis(k[4]) > 0, "release": key_axis(k[6]) > 0}
+	if replaying:
+		play_replay()
+		return
+	var left := int(ceil(maxf(time_left, 0)))
+	score_label.text = "RED %d    %d:%02d    %d BLUE" % [score[0], left / 60, left % 60, score[1]]
+	if time_left <= 0:
+		if not ended:
+			end_match()
+		return
+	if pause > 0:
+		pause -= dt
+		if pause <= 0:
+			banner.text = ""
+			if goal_pending:
+				goal_pending = false
+				start_replay()
+			else:
+				kickoff()
+		return
+	time_left -= dt
+	update_chasers()
+	auto_switch(dt)
+	for c in cars:
+		c.input = humans[c.driver].input if (c.driver != "" and humans.has(c.driver)) else ai_input(c)
+		if c.dead:
+			c.respawn -= dt
+			if c.respawn <= 0.0:
+				spawn(c)
+		else:
+			drive(c, dt)
+	collide()
+	spawn_orbs(dt)
+	grab_orbs(dt)
+	move_ball(dt)
+	record_frame()
+
+func _process(dt):
+	clock += dt
+	if board:
+		board.text = "RED %d - %d BLUE" % [score[0], score[1]]
+	info.visible = menu.visible
+	meter_t -= dt
+	ball_trail.emitting = carrier == null and ball_vel.length() > 10.0
+	for c in cars:
+		var speed: float = c.vel.length()
+		var live: bool = not c.dead and not menu.visible and not paused and not replaying
+		c.engine.pitch_scale = 0.7 + speed / SPEED * 0.9 + (0.4 if c.boosting else 0.0)
+		c.engine.volume_db = (-10.0 + minf(speed, 18.0) * 0.2) if live else -80.0
+		if c.boosting and live:
+			if not c.bsnd.playing:
+				c.bsnd.play()
+		elif c.bsnd.playing:
+			c.bsnd.stop()
+		var near: bool = c.node.position.distance_to(ball.position) < 6.0
+		c.spike_s = lerpf(c.spike_s, 1.0 if (spike_rush and (near or has_ball(c))) else 0.12, 1.0 - exp(-14.0 * dt))
+		for p in c.spike_nodes:
+			p.scale = Vector3.ONE * c.spike_s
+		c.bar.visible = false
+		c.bbar.visible = false
+		c.smoke.emitting = false
+		c.tag.visible = not c.dead
+		c.tag.position = c.node.position + Vector3(0, 3.6, 0)
+		if c.has("row_bar"):
+			c.row_bar.value = c.boost
+			c.row_label.text = ("▶ " if c.driver != "" else "") + c.tag.text
+			c.row_label.modulate = Color(1, 1, 1, 0.45) if c.dead else Color.WHITE
+		if meter_t <= 0.0 and c.id != "":
+			net.send(c.id, {"meter": int(c.boost), "held": has_ball(c), "over": ended})
+	if meter_t <= 0.0:
+		meter_t = 0.1
+		var pts := []
+		for c in cars:
+			if not c.dead:
+				pts.append([int(c.node.position.x), int(c.node.position.z), c.team, c.uid])
+		for key in humans:
+			if humans[key].kb < 0:
+				net.send(key, {"radar": pts, "ball": [int(ball.position.x), int(ball.position.z)], "me": humans[key].ctrl, "hx": HX, "hz": HZ})
+	cam_update(dt)
+
+func screenshot():
+	set_physics_process(false)
+	menu.visible = "--menu" in OS.get_cmdline_user_args()
+	if "--lowcam" in OS.get_cmdline_user_args():
+		cam_h = 0.35
+	if "--day" in OS.get_cmdline_user_args():
+		set_sky(2)
+	if "--sunset" in OS.get_cmdline_user_args():
+		set_sky(1)
+	on_join("x", "Ann", 0)
+	on_join("y", "Raj", 1)
+	kickoff()
+	var rp := {"x": -9.0, "z": 4.0}
+	cars[0].node.position = Vector3(-9, 0, 4)
+	cars[0].node.rotation.y = 0.35
+	cars[1].node.position = Vector3(-26, 0, -14)
+	cars[2].node.position = Vector3(-36, 0, 16)
+	cars[3].node.position = Vector3(18, 0, -6)
+	cars[4].node.position = Vector3(6, 0, 14)
+	cars[5].node.position = Vector3(36, 0, -14)
+	carrier = cars[0]
+	cars[0].carry_off = Vector3(0.4, 1.0, 2.0)
+	ball.position = cars[0].node.position + cars[0].node.basis * cars[0].carry_off
+	cars[0].spike_s = 1.0
+	cars[0].boost = 80.0
+	cars[3].boost = 20.0
+	if "--summary" in OS.get_cmdline_user_args():
+		cars[0].stats.goals = 2
+		cars[3].stats.goals = 1
+		cars[3].stats.demos = 2
+		score = [2, 1]
+		end_match()
+	if "--replay" in OS.get_cmdline_user_args():
+		replay_bars.show()
+	score_label.text = "RED 0    3:00    0 BLUE"
+	for i in 30:
+		await get_tree().process_frame
+	if "--wide" in OS.get_cmdline_user_args():
+		cam_mode = 0
+		zoom = 1.0
+	cam_update(10.0)
+	for i in 10:
+		await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png("/tmp/shot.png")
+	get_tree().quit()
