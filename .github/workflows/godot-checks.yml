@@ -56,7 +56,11 @@ jobs:
         run: |
           set -euo pipefail
           godot --headless --path godot --script res://tests/test_match_flow.gd 2>&1 | tee godot-match-flow.log
-          if grep -nE 'SCRIPT ERROR:|^ERROR:|Parse Error:' godot-match-flow.log; then
+          if grep -nE 'SCRIPT ERROR:|Parse Error:' godot-match-flow.log; then
+            exit 1
+          fi
+          # The headless Dummy renderer emits this diagnostic for shader-backed meshes.
+          if grep -n '^ERROR:' godot-match-flow.log | grep -v 'Parameter "material" is null'; then
             exit 1
           fi
           grep -q 'Match flow tests: 0 failed' godot-match-flow.log
@@ -66,6 +70,10 @@ jobs:
         run: |
           set -euo pipefail
           godot --headless --path godot --quit-after 180 res://main.tscn 2>&1 | tee godot-boot.log
-          if grep -nE 'SCRIPT ERROR:|^ERROR:|Parse Error:' godot-boot.log; then
+          if grep -nE 'SCRIPT ERROR:|Parse Error:' godot-boot.log; then
+            exit 1
+          fi
+          # Ignore only the known Dummy-renderer material diagnostic described above.
+          if grep -n '^ERROR:' godot-boot.log | grep -v 'Parameter "material" is null'; then
             exit 1
           fi
