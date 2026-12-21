@@ -33,6 +33,11 @@ func _initialize() -> void:
 			not game.cam.is_position_behind(corner) and viewport_rect.has_point(screen_position),
 			"broadcast camera keeps pitch corner %s in frame" % corner
 		)
+	game.zoom = 1.25
+	game.cam_update(1.0)
+	_check(game.cam.position.z > 105.0, "zoom controls adjust the broadcast camera distance")
+	game.zoom = 1.0
+	game.cam_update(1.0)
 
 	game.on_join("phone-test", "Phone Test", 0)
 	_check(game.humans.has("phone-test"), "phone join creates a player session")
