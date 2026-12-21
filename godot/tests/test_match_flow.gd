@@ -63,6 +63,21 @@ func _initialize() -> void:
 	_check(phone_car.node.position.distance_to(start_position) > 0.05, "phone input moves the assigned car")
 	_check(game.time_left < game.match_len, "match simulation advances")
 
+	game.set_physics_process(false)
+	game.carrier = null
+	game.ball.position = Vector3(game.HX - 0.5, 1.0, 0.0)
+	game.ball_vel = Vector3(10.0, 0.0, 0.0)
+	game.move_ball(0.1)
+	_check(game.score[0] == 1, "ball crossing the goal mouth awards a goal")
+	_check(game.goal_pending, "scoring starts the goal pause/restart state")
+
+	game.goal_pending = false
+	game.pause = 0.0
+	game.ball.position = Vector3(game.HX - 0.5, 1.0, game.GW + 2.0)
+	game.ball_vel = Vector3(10.0, 0.0, 0.0)
+	game.move_ball(0.1)
+	_check(game.score[0] == 1, "ball crossing outside the goal mouth does not score")
+
 	game.net.http.stop()
 	game.net.wss.stop()
 	game.free()
