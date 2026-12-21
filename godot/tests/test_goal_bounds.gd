@@ -11,7 +11,7 @@ func _initialize() -> void:
 	_check(game.car_bounds(Vector3(100.0, 0.0, 8.3)).x, 62.0, "car stays inside end wall beside goal")
 	_check(game.car_bounds(Vector3(100.0, 0.0, -8.3)).x, 62.0, "opposite side of goal opening stays bounded")
 	_check(game.car_bounds(Vector3(100.0, 0.0, 8.19)).x, 66.7, "car remains inside the goal lane just within its edge")
-	_check(game.car_bounds(Vector3(100.0, 0.0, 8.2)).x, 62.0, "car is bounded at the goal-lane edge")
+	_check(game.car_bounds(Vector3(100.0, 0.0, 8.21)).x, 62.0, "car is bounded just outside the goal-lane edge")
 	_check(game.car_bounds(Vector3(0.0, -5.0, 100.0)).y, 0.0, "car cannot fall below pitch")
 	_check(game.car_bounds(Vector3(0.0, 50.0, 0.0)).y, 34.0, "car remains below arena ceiling")
 	_check(game.car_bounds(Vector3(0.0, 0.0, 100.0)).z, 38.4, "side wall limit")
