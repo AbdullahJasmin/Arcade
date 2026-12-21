@@ -41,7 +41,7 @@ var kb_pick: OptionButton
 var team_picks := []
 var cam: Camera3D
 var cam_mode := 0   # 0 broadcast-wide, 1 close ball follow
-var zoom := 0.28
+var zoom := 0.45
 var look := Vector3.ZERO
 var clock := 0.0
 var boards := []
