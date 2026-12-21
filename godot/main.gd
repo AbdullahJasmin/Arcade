@@ -980,7 +980,7 @@ func cam_update(dt: float):
 		clampf(ball.position.y * 0.10, 0.0, 1.5),
 		clampf(ball.position.z * 0.075, -3.0, 3.0)
 	)
-	var want := aim + Vector3(0, 70.0, 105.0)
+	var want := aim + Vector3(0, 70.0, 105.0) * zoom
 	if cam_mode == 1:
 		aim = Vector3(clampf(ball.position.x, -HX + 16, HX - 16), clampf(ball.position.y * 0.4, 0.0, 8.0), clampf(ball.position.z, -HZ + 8, HZ - 8))
 		want = aim + Vector3(0, 20.0 * cam_h, 34) * zoom
