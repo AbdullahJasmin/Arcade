@@ -841,7 +841,7 @@ func drive(c: Dictionary, dt: float):
 	# but the back of the net remains the hard limit: there is no playable strip
 	# beyond either goal. Keep the car body inside the pocket and clear of the posts.
 	var goal_lane := absf(n.position.z) < GW - 1.8
-	var end_limit := HX + 3.4 if goal_lane else HX - 2.0
+	var end_limit := HX + 2.7 if goal_lane else HX - 2.0
 	var lim := n.position.clamp(Vector3(-end_limit, 0, -HZ + 1.6), Vector3(end_limit, CEIL - 2, HZ - 1.6))
 	if lim.x != n.position.x: c.vel.x = 0.0
 	if lim.z != n.position.z: c.vel.z = 0.0
