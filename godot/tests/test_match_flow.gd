@@ -19,6 +19,20 @@ func _initialize() -> void:
 	_check(not game.menu.visible, "starting a match closes the lobby")
 	_check(game.cars.size() == 6, "starting a match keeps the six-car roster")
 	_check(is_equal_approx(game.time_left, game.match_len), "match timer resets to selected length")
+	_check(game.cam_mode == 0, "default camera uses broadcast-wide mode")
+	game.cam_update(1.0)
+	var viewport_rect: Rect2 = game.get_viewport().get_visible_rect()
+	for corner in [
+		Vector3(-game.HX, 0.0, -game.HZ),
+		Vector3(-game.HX, 0.0, game.HZ),
+		Vector3(game.HX, 0.0, -game.HZ),
+		Vector3(game.HX, 0.0, game.HZ)
+	]:
+		var screen_position: Vector2 = game.cam.unproject_position(corner)
+		_check(
+			not game.cam.is_position_behind(corner) and viewport_rect.has_point(screen_position),
+			"broadcast camera keeps pitch corner %s in frame" % corner
+		)
 
 	game.on_join("phone-test", "Phone Test", 0)
 	_check(game.humans.has("phone-test"), "phone join creates a player session")
