@@ -40,7 +40,7 @@ var sky_pick: OptionButton
 var kb_pick: OptionButton
 var team_picks := []
 var cam: Camera3D
-var cam_mode := 1   # 0 wide, 1 follows the ball
+var cam_mode := 0   # 0 broadcast-wide, 1 close ball follow
 var zoom := 1.0
 var look := Vector3.ZERO
 var clock := 0.0
@@ -519,7 +519,7 @@ func build_arena():
 	cam.fov = 48
 	cam.far = 600
 	add_child(cam)
-	cam.look_at_from_position(Vector3(0, 40, 44), Vector3(0, -1, 2))
+	cam.look_at_from_position(Vector3(0, 70, 105), Vector3(0, 0, 0))
 	cam_attr = CameraAttributesPractical.new()
 	cam_attr.dof_blur_far_enabled = true
 	cam_attr.dof_blur_far_distance = 70.0
@@ -973,8 +973,14 @@ func toast(text: String, col: Color):
 func cam_update(dt: float):
 	if free_cam:
 		return
-	var want := Vector3(0, 115, 120)
-	var aim := Vector3(0, -1, 3)
+	# Keep the whole pitch and both goals in view, with a small eased shift
+	# toward the ball so the action stays centred without a tight chase camera.
+	var aim := Vector3(
+		clampf(ball.position.x * 0.10, -6.0, 6.0),
+		clampf(ball.position.y * 0.10, 0.0, 1.5),
+		clampf(ball.position.z * 0.075, -3.0, 3.0)
+	)
+	var want := aim + Vector3(0, 70.0, 105.0)
 	if cam_mode == 1:
 		aim = Vector3(clampf(ball.position.x, -HX + 16, HX - 16), clampf(ball.position.y * 0.4, 0.0, 8.0), clampf(ball.position.z, -HZ + 8, HZ - 8))
 		want = aim + Vector3(0, 20.0 * cam_h, 34) * zoom
