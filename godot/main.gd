@@ -1848,7 +1848,7 @@ func update_pause_stats():
 	]
 	for c in cars:
 		var team_name := "RED" if c.team == 0 else "BLUE"
-		lines.append("%-28s %-8s %5d %8d %9d %8d %10ds" % [
+		lines.append("%s  |  %s  |  Goals %d  |  Demos %d  |  Deaths %d  |  Boosts %d  |  Ball %ds" % [
 			c.tag.text, team_name, c.stats.goals, c.stats.demos, c.stats.deaths, c.stats.orbs, int(c.stats.poss)
 		])
 	pause_stats_label.text = "\n".join(lines)
