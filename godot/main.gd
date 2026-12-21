@@ -41,7 +41,7 @@ var kb_pick: OptionButton
 var team_picks := []
 var cam: Camera3D
 var cam_mode := 0   # 0 broadcast-wide, 1 close ball follow
-var zoom := 0.9
+var zoom := 0.45
 var look := Vector3.ZERO
 var clock := 0.0
 var boards := []
@@ -74,6 +74,9 @@ var summary_grid: GridContainer
 var summary_title: Label
 var summary_sub: Label
 var pause_label: Label
+var pause_panel: Control
+var pause_stats_label: Label
+var restart_settings := false
 var replay_bars: Control
 var boost_l: VBoxContainer
 var boost_r: VBoxContainer
@@ -456,10 +459,15 @@ func _unhandled_input(e):
 		if e.keycode == KEY_ESCAPE:
 			if replaying:
 				stop_replay()
-			elif paused:
-				toggle_pause()
 			elif menu.visible:
 				menu.hide()
+				if restart_settings:
+					restart_settings = false
+					paused = true
+					update_pause_stats()
+					pause_panel.show()
+			elif paused:
+				toggle_pause()
 			else:
 				menu.show()
 			get_viewport().set_input_as_handled()
@@ -469,16 +477,16 @@ func _unhandled_input(e):
 			get_viewport().set_input_as_handled()
 			return
 		if not replaying and e.keycode == KEY_Z:
-			cam_mode = 1 - cam_mode
-		if e.keycode == KEY_EQUAL: zoom = maxf(zoom - 0.15, 0.5)
-		if e.keycode == KEY_MINUS: zoom = minf(zoom + 0.15, 2.0)
+			zoom = 0.0 if zoom > 0.05 else 0.28
+		if e.keycode == KEY_EQUAL: zoom = maxf(zoom - 0.1, 0.0)
+		if e.keycode == KEY_MINUS: zoom = minf(zoom + 0.1, 1.0)
 	if e is InputEventMouseButton and e.pressed:
 		if replaying and e.button_index == MOUSE_BUTTON_LEFT:
 			stop_replay()
 			get_viewport().set_input_as_handled()
 			return
-		if e.button_index == MOUSE_BUTTON_WHEEL_UP: zoom = maxf(zoom - 0.1, 0.5)
-		if e.button_index == MOUSE_BUTTON_WHEEL_DOWN: zoom = minf(zoom + 0.1, 2.0)
+		if e.button_index == MOUSE_BUTTON_WHEEL_UP: zoom = maxf(zoom - 0.06, 0.0)
+		if e.button_index == MOUSE_BUTTON_WHEEL_DOWN: zoom = minf(zoom + 0.06, 1.0)
 
 func crowd_mat(c1: Color, c2: Color) -> ShaderMaterial:
 	var sh := Shader.new()
@@ -536,7 +544,7 @@ func build_arena():
 	sun.directional_shadow_max_distance = 180
 	add_child(sun)
 	cam = Camera3D.new()
-	cam.fov = 68
+	cam.fov = 64
 	cam.far = 600
 	add_child(cam)
 	cam.look_at_from_position(Vector3(0, 68, 85), Vector3(0, 0, 0))
@@ -772,7 +780,7 @@ func make_menu():
 	per_pick = option(list, "Cars per side", ["1", "2", "3", "4"], 2)
 	kb_pick = option(list, "Keyboard players", ["0", "1 (WASD)", "2 (WASD + arrows)"], 0)
 	team_picks = [option(list, "Keyboard P1 team", ["Red", "Blue"], 0), option(list, "Keyboard P2 team", ["Red", "Blue"], 1)]
-	slider_row(list, "Camera zoom", 0.5, 2.0, zoom, func(v): zoom = v)
+	slider_row(list, "Camera zoom  (BALL  ↔  STADIUM)", 0.0, 1.0, zoom, func(v): zoom = v)
 	slider_row(list, "Camera height", 0.3, 1.5, cam_h, func(v): cam_h = v)
 	slider_row(list, "Volume", 0.0, 1.0, 0.8, func(v): AudioServer.set_bus_volume_db(0, linear_to_db(maxf(v, 0.001))))
 	slider_row(list, "Music", 0.0, 1.0, 0.5, func(v):
@@ -994,22 +1002,19 @@ func toast(text: String, col: Color):
 func cam_update(dt: float):
 	if free_cam:
 		return
-	# Broadcast framing follows the ball enough to keep play centred while retaining
-	# both goals. The close mode is reserved for replays and manual camera switching.
-	var aim := Vector3(
-		clampf(ball.position.x * 0.28, -18.0, 18.0),
-		clampf(ball.position.y * 0.12, 0.0, 2.5),
-		clampf(ball.position.z * 0.24, -12.0, 12.0)
+	# 0 = ball-focused, 0.28 = default gameplay framing, 1 = full stadium.
+	var field_focus := Vector3(
+		clampf(ball.position.x * 0.12, -8.0, 8.0),
+		clampf(ball.position.y * 0.06, 0.0, 1.5),
+		clampf(ball.position.z * 0.12, -5.0, 5.0)
 	)
-	var want := aim + Vector3(0, 68.0, 85.0) * zoom
-	if cam_mode == 1:
-		aim = Vector3(clampf(ball.position.x, -HX + 16, HX - 16), clampf(ball.position.y * 0.4, 0.0, 8.0), clampf(ball.position.z, -HZ + 8, HZ - 8))
-		want = aim + Vector3(0, 20.0 * cam_h, 34) * zoom
-	var k := 1.0 - exp(-5.5 * dt)
+	var aim := ball.position.lerp(field_focus, zoom)
+	var want := aim + Vector3(0.0, lerpf(12.0, 108.0, zoom) * cam_h, lerpf(18.0, 148.0, zoom))
+	var k := 1.0 - exp(-7.0 * dt)
 	cam.position = cam.position.lerp(want, k)
 	look = look.lerp(aim, k)
 	cam.look_at(look)
-	cam_attr.dof_blur_far_distance = cam.position.distance_to(look) + 45.0
+	cam_attr.dof_blur_far_distance = cam.position.distance_to(look) + 60.0
 	trauma = maxf(trauma - 1.5 * dt, 0.0)
 	cam.h_offset = randf_range(-1.0, 1.0) * trauma * trauma * 1.5
 	cam.v_offset = randf_range(-1.0, 1.0) * trauma * trauma * 1.5
@@ -1346,6 +1351,20 @@ func build_roof() -> void:
 	edge_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	edge_mesh.material_override = edge_mat
 	add_child(edge_mesh)
+	# Suspended architectural light bars add readable highlights to the roof structure
+	# and wash the pitch with cool-white arena light without casting extra shadows.
+	var fixture_mat := mat(Color("d9efff"), 3.0, 0.18)
+	for x in [-36.0, 36.0]:
+		for z in [-46.0, 46.0]:
+			var y := roof_height(x, z) - 2.8
+			box(self, Vector3(9.0, 0.32, 1.1), Vector3(x, y, z), fixture_mat)
+			var fixture_light := OmniLight3D.new()
+			fixture_light.light_color = Color("c7e5ff")
+			fixture_light.light_energy = 2.0
+			fixture_light.omni_range = 58.0
+			fixture_light.shadow_enabled = false
+			fixture_light.position = Vector3(x, y - 0.6, z)
+			add_child(fixture_light)
 
 func light_cone_mat() -> ShaderMaterial:
 	var sh := Shader.new()
@@ -1826,8 +1845,32 @@ func toggle_pause():
 	if menu.visible:
 		menu.hide()
 	paused = not paused
-	pause_label.text = "PAUSED\n\nESC TO RESUME"
-	pause_label.visible = paused
+	if paused:
+		update_pause_stats()
+		pause_panel.show()
+	else:
+		pause_panel.hide()
+
+func update_pause_stats():
+	if not pause_stats_label:
+		return
+	var remaining := int(ceil(maxf(time_left, 0.0)))
+	var lines := [
+		"RED  %d     —     %d:%02d remaining     —     %d  BLUE" % [score[0], remaining / 60, remaining % 60, score[1]],
+		"",
+		"PLAYER                         TEAM       GOALS    DEMOS    DEATHS    BOOSTS    BALL TIME"
+	]
+	for c in cars:
+		var team_name := "RED" if c.team == 0 else "BLUE"
+		lines.append("%s  |  %s  |  Goals %d  |  Demos %d  |  Deaths %d  |  Boosts %d  |  Ball %ds" % [
+			c.tag.text, team_name, c.stats.goals, c.stats.demos, c.stats.deaths, c.stats.orbs, int(c.stats.poss)
+		])
+	pause_stats_label.text = "\n".join(lines)
+
+func open_restart_settings():
+	restart_settings = true
+	pause_panel.hide()
+	menu.show()
 
 func record_frame():
 	var fr := {"b": ball.position, "c": []}
@@ -1899,6 +1942,8 @@ func end_match():
 func restart_match():
 	ended = false
 	paused = false
+	restart_settings = false
+	pause_panel.hide()
 	pause_label.visible = false
 	summary_panel.hide()
 	score = [0, 0]
@@ -1928,6 +1973,7 @@ func start_match():
 		humans["kb%d" % i] = {"name": "P%d" % (i + 1), "team": team_picks[i].selected, "ctrl": -1, "kb": i, "input": {"x": 0.0, "z": 0.0, "boost": false, "jump": false, "release": false}}
 	build_roster()
 	menu.hide()
+	restart_settings = false
 	restart_match()
 
 func styled_button(text: String, col: Color) -> Button:
@@ -1954,12 +2000,43 @@ func build_overlays(layer: CanvasLayer):
 	boost_r.offset_top = 110
 	layer.add_child(boost_r)
 	pause_label = heading("PAUSED", 90, Color.WHITE)
-	pause_label.set_anchors_preset(Control.PRESET_FULL_RECT)
-	pause_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	pause_label.add_theme_constant_override("outline_size", 14)
-	pause_label.add_theme_color_override("font_outline_color", Color("10132b"))
 	pause_label.visible = false
 	layer.add_child(pause_label)
+	pause_panel = Control.new()
+	pause_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pause_panel.visible = false
+	layer.add_child(pause_panel)
+	var pause_dim := ColorRect.new()
+	pause_dim.color = Color(0.015, 0.025, 0.06, 0.78)
+	pause_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pause_panel.add_child(pause_dim)
+	var pause_center := CenterContainer.new()
+	pause_center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pause_panel.add_child(pause_center)
+	var pause_card := panel()
+	pause_card.custom_minimum_size = Vector2(900, 0)
+	pause_center.add_child(pause_card)
+	var pause_content := VBoxContainer.new()
+	pause_content.add_theme_constant_override("separation", 18)
+	pause_card.add_child(pause_content)
+	pause_content.add_child(heading("MATCH PAUSED", 42, Color("ffd84d")))
+	pause_stats_label = Label.new()
+	pause_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	pause_stats_label.add_theme_font_size_override("font_size", 18)
+	pause_stats_label.add_theme_color_override("font_color", Color("e8f1ff"))
+	pause_stats_label.text = "Match statistics"
+	pause_content.add_child(pause_stats_label)
+	var pause_actions := HBoxContainer.new()
+	pause_actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	pause_actions.add_theme_constant_override("separation", 18)
+	var resume_btn := styled_button("RESUME MATCH", Color("ffd84d"))
+	resume_btn.pressed.connect(toggle_pause)
+	pause_actions.add_child(resume_btn)
+	var restart_btn := styled_button("RESTART MATCH", Color("8fd8ff"))
+	restart_btn.pressed.connect(open_restart_settings)
+	pause_actions.add_child(restart_btn)
+	pause_content.add_child(pause_actions)
+	pause_content.add_child(heading("ESC  •  RESUME", 15, Color("8c93c9")))
 	replay_bars = Control.new()
 	replay_bars.set_anchors_preset(Control.PRESET_FULL_RECT)
 	replay_bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
