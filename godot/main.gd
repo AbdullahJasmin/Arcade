@@ -840,9 +840,7 @@ func drive(c: Dictionary, dt: float):
 	# Goal pockets are recessed into the end walls. Cars may enter the goal mouth,
 	# but the back of the net remains the hard limit: there is no playable strip
 	# beyond either goal. Keep the car body inside the pocket and clear of the posts.
-	var goal_lane := absf(n.position.z) < GW - 1.8
-	var end_limit := HX + 2.7 if goal_lane else HX - 2.0
-	var lim := n.position.clamp(Vector3(-end_limit, 0, -HZ + 1.6), Vector3(end_limit, CEIL - 2, HZ - 1.6))
+	var lim := car_bounds(n.position)
 	if lim.x != n.position.x: c.vel.x = 0.0
 	if lim.z != n.position.z: c.vel.z = 0.0
 	if lim.y != n.position.y and n.position.y > 0.0: c.vel.y = minf(c.vel.y, 0.0)
@@ -857,6 +855,12 @@ func drive(c: Dictionary, dt: float):
 		c.vel = Vector3(0, minf(pre_v.length(), SPEED), 0)
 	n.position = round_clamp(lim, 1.8)
 	c.flame.emitting = c.boosting
+
+# Keep the car boundary in one pure helper so goal-pocket limits can be regression-tested.
+func car_bounds(position: Vector3) -> Vector3:
+	var goal_lane := absf(position.z) < GW - 1.8
+	var end_limit := HX + 2.7 if goal_lane else HX - 2.0
+	return position.clamp(Vector3(-end_limit, 0, -HZ + 1.6), Vector3(end_limit, CEIL - 2, HZ - 1.6))
 
 # ---------- crashes: only a supersonic car demolishes ----------
 func demolish(c: Dictionary, by: Dictionary):
