@@ -602,6 +602,7 @@ func build_arena():
 		label(self, names[i % 4], Vector3(x, 0.4, -HZ - 0.8), 56, Color.WHITE)
 	build_corners()
 	build_bowl()
+	build_roof()
 	build_lights_and_skyline()
 
 # ---------- boost pickups ----------
@@ -1185,53 +1186,166 @@ func v3(p: Vector2, h: float) -> Vector3:
 	return Vector3(p.x, h, p.y)
 
 func build_bowl():
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var steps := 80
-	var a0 := PI - 0.5
-	var a1 := TAU + 0.5
-	for t in bowl_tiers:
-		var o0 := 6.0 + t * 2.4
-		var o1 := o0 + 2.4
-		var h0 := 0.5 + t * 1.6
-		var h1 := h0 + 1.6
-		for i in steps:
-			var a := lerpf(a0, a1, float(i) / steps)
-			var b := lerpf(a0, a1, float(i + 1) / steps)
-			quad(st, v3(ring_pt(o0, a), h0), v3(ring_pt(o0, b), h0), v3(ring_pt(o0, b), h1), v3(ring_pt(o0, a), h1))
-			quad(st, v3(ring_pt(o0, a), h1), v3(ring_pt(o0, b), h1), v3(ring_pt(o1, b), h1), v3(ring_pt(o1, a), h1))
-	st.generate_normals()
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
+	var steps := 144
+	var seat_surface := SurfaceTool.new()
+	seat_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var fascia_surface := SurfaceTool.new()
+	fascia_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	crowd_material = crowd_mat(Color("ffb35c"), Color("8fb4ff"))
-	mi.material_override = crowd_material
-	add_child(mi)
-	# Roof over the far stand with a glowing front edge
-	var rs := SurfaceTool.new()
-	rs.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var es := SurfaceTool.new()
-	es.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in steps:
-		var a := lerpf(PI + 0.35, TAU - 0.35, float(i) / steps)
-		var b := lerpf(PI + 0.35, TAU - 0.35, float(i + 1) / steps)
-		quad(rs, v3(ring_pt(14.0, a), 21.0), v3(ring_pt(14.0, b), 21.0), v3(ring_pt(22.0, b), 21.8), v3(ring_pt(22.0, a), 21.8))
-		quad(es, v3(ring_pt(14.0, a), 20.4), v3(ring_pt(14.0, b), 20.4), v3(ring_pt(14.0, b), 21.2), v3(ring_pt(14.0, a), 21.2))
-	rs.generate_normals()
-	var rm := MeshInstance3D.new()
-	rm.mesh = rs.commit()
-	var dark := mat(Color("0b0d1c"), 0, 0.5)
-	dark.cull_mode = BaseMaterial3D.CULL_DISABLED
-	rm.material_override = dark
-	add_child(rm)
-	var em := MeshInstance3D.new()
-	em.mesh = es.commit()
-	var glow := mat(Color("e8f0ff"), 3.0)
-	glow.cull_mode = BaseMaterial3D.CULL_DISABLED
-	em.material_override = glow
-	add_child(em)
-	roof_nodes.append(rm)
-	roof_nodes.append(em)
-	board = label(self, "", Vector3(0, 17.5, -(HZ + 16.0)), 220, Color.WHITE)
+	# Lower seating deck wraps around the entire playable arena.
+	for tier in bowl_tiers:
+		var inner := 6.0 + float(tier) * 2.4
+		var outer := inner + 2.4
+		var y0 := 0.55 + float(tier) * 1.55
+		var y1 := y0 + 1.55
+		for i in steps:
+			var a := TAU * float(i) / steps
+			var b := TAU * float(i + 1) / steps
+			quad(seat_surface, v3(ring_pt(inner, a), y0), v3(ring_pt(inner, b), y0), v3(ring_pt(inner, b), y1), v3(ring_pt(inner, a), y1))
+			quad(seat_surface, v3(ring_pt(inner, a), y1), v3(ring_pt(inner, b), y1), v3(ring_pt(outer, b), y1), v3(ring_pt(outer, a), y1))
+			quad(fascia_surface, v3(ring_pt(outer, a), y0), v3(ring_pt(outer, b), y0), v3(ring_pt(outer, b), y1), v3(ring_pt(outer, a), y1))
+	# Upper seating deck with a broad concourse separating the tiers.
+	for tier in bowl_tiers:
+		var inner := 27.0 + float(tier) * 2.5
+		var outer := inner + 2.5
+		var y0 := 16.0 + float(tier) * 1.65
+		var y1 := y0 + 1.65
+		for i in steps:
+			var a := TAU * float(i) / steps
+			var b := TAU * float(i + 1) / steps
+			quad(seat_surface, v3(ring_pt(inner, a), y0), v3(ring_pt(inner, b), y0), v3(ring_pt(inner, b), y1), v3(ring_pt(inner, a), y1))
+			quad(seat_surface, v3(ring_pt(inner, a), y1), v3(ring_pt(inner, b), y1), v3(ring_pt(outer, b), y1), v3(ring_pt(outer, a), y1))
+			quad(fascia_surface, v3(ring_pt(outer, a), y0), v3(ring_pt(outer, b), y0), v3(ring_pt(outer, b), y1), v3(ring_pt(outer, a), y1))
+	seat_surface.generate_normals()
+	var seats := MeshInstance3D.new()
+	seats.mesh = seat_surface.commit()
+	seats.material_override = crowd_material
+	add_child(seats)
+	fascia_surface.generate_normals()
+	var fascia := MeshInstance3D.new()
+	fascia.mesh = fascia_surface.commit()
+	var fascia_mat := mat(Color("18263b"), 0.12, 0.38)
+	fascia_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	fascia.material_override = fascia_mat
+	add_child(fascia)
+	# Glowing concourse rails break up the two seating decks.
+	for off in [24.0, 45.0]:
+		var rail := SurfaceTool.new()
+		rail.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var rail_y := 15.0 if off < 30.0 else 28.0
+		for i in steps:
+			var a := TAU * float(i) / steps
+			var b := TAU * float(i + 1) / steps
+			quad(rail, v3(ring_pt(off, a), rail_y), v3(ring_pt(off, b), rail_y), v3(ring_pt(off, b), rail_y + 0.28), v3(ring_pt(off, a), rail_y + 0.28))
+		rail.generate_normals()
+		var rail_mesh := MeshInstance3D.new()
+		rail_mesh.mesh = rail.commit()
+		var rail_mat := mat(Color("7ecfff"), 1.2, 0.25)
+		rail_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		rail_mesh.material_override = rail_mat
+		add_child(rail_mesh)
+	board = label(self, "", Vector3(0, 31.0, -(HZ + 30.0)), 220, Color.WHITE)
+
+func roof_height(x: float, z: float) -> float:
+	var nx := clampf(x / 92.0, -1.0, 1.0)
+	var nz := clampf(z / 68.0, -1.0, 1.0)
+	return 30.0 + 21.0 * sqrt(maxf(0.0, 1.0 - nx * nx)) * sqrt(maxf(0.0, 1.0 - nz * nz))
+
+func append_beam(st: SurfaceTool, a: Vector3, b: Vector3, width: float, depth: float) -> void:
+	var direction := (b - a).normalized()
+	var side := direction.cross(Vector3.UP)
+	if side.length_squared() < 0.001:
+		side = direction.cross(Vector3.FORWARD)
+	side = side.normalized() * width * 0.5
+	var up := side.normalized().cross(direction).normalized() * depth * 0.5
+	var v0 := a - side - up
+	var v1 := a + side - up
+	var v2 := a + side + up
+	var v3a := a - side + up
+	var v4 := b - side - up
+	var v5 := b + side - up
+	var v6 := b + side + up
+	var v7 := b - side + up
+	quad(st, v0, v1, v2, v3a)
+	quad(st, v4, v7, v6, v5)
+	quad(st, v0, v4, v5, v1)
+	quad(st, v1, v5, v6, v2)
+	quad(st, v2, v6, v7, v3a)
+	quad(st, v3a, v7, v4, v0)
+
+func build_roof() -> void:
+	# A shallow glass-and-steel dome, built as real geometry above the stands.
+	var glass_surface := SurfaceTool.new()
+	glass_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var frame_surface := SurfaceTool.new()
+	frame_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var x_steps := 48
+	var z_steps := 36
+	for xi in x_steps:
+		var x0 := lerpf(-92.0, 92.0, float(xi) / x_steps)
+		var x1 := lerpf(-92.0, 92.0, float(xi + 1) / x_steps)
+		for zi in z_steps:
+			var z0 := lerpf(-68.0, 68.0, float(zi) / z_steps)
+			var z1 := lerpf(-68.0, 68.0, float(zi + 1) / z_steps)
+			var p0 := Vector3(x0, roof_height(x0, z0), z0)
+			var p1 := Vector3(x1, roof_height(x1, z0), z0)
+			var p2 := Vector3(x1, roof_height(x1, z1), z1)
+			var p3 := Vector3(x0, roof_height(x0, z1), z1)
+			quad(glass_surface, p0, p3, p2, p1)
+	# Repeating transverse arches and longitudinal purlins create the steel lattice.
+	for xi in 17:
+		var x := lerpf(-88.0, 88.0, float(xi) / 16.0)
+		for zi in 32:
+			var z0 := lerpf(-66.0, 66.0, float(zi) / 32.0)
+			var z1 := lerpf(-66.0, 66.0, float(zi + 1) / 32.0)
+			append_beam(frame_surface, Vector3(x, roof_height(x, z0), z0), Vector3(x, roof_height(x, z1), z1), 0.42, 0.48)
+	for zi in 13:
+		var z := lerpf(-66.0, 66.0, float(zi) / 12.0)
+		for xi in 48:
+			var x0 := lerpf(-88.0, 88.0, float(xi) / 48.0)
+			var x1 := lerpf(-88.0, 88.0, float(xi + 1) / 48.0)
+			append_beam(frame_surface, Vector3(x0, roof_height(x0, z), z), Vector3(x1, roof_height(x1, z), z), 0.28, 0.32)
+	glass_surface.generate_normals()
+	var glass := MeshInstance3D.new()
+	glass.mesh = glass_surface.commit()
+	var glass_mat := mat(Color(0.18, 0.42, 0.62, 0.16), 0.08, 0.22)
+	glass_mat.metallic = 0.38
+	glass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	glass.material_override = glass_mat
+	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(glass)
+	frame_surface.generate_normals()
+	var frame := MeshInstance3D.new()
+	frame.mesh = frame_surface.commit()
+	var steel_mat := mat(Color("25364a"), 0.12, 0.32)
+	steel_mat.metallic = 0.72
+	frame.material_override = steel_mat
+	add_child(frame)
+	# Heavy columns and end trusses support the canopy.
+	for x in [-82.0, -42.0, 0.0, 42.0, 82.0]:
+		for z in [-57.0, 57.0]:
+			var top := roof_height(x, z)
+			box(self, Vector3(1.3, top - 13.0, 1.3), Vector3(x, (top + 13.0) / 2.0, z), steel_mat)
+	for z in [-38.0, 0.0, 38.0]:
+		for x in [-88.0, 88.0]:
+			var top := roof_height(x, z)
+			box(self, Vector3(1.3, top - 13.0, 1.3), Vector3(x, (top + 13.0) / 2.0, z), steel_mat)
+	# Cool illuminated strip along the roof perimeter.
+	var edge := SurfaceTool.new()
+	edge.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 144:
+		var a := TAU * float(i) / 144.0
+		var b := TAU * float(i + 1) / 144.0
+		var pa := ring_pt(30.0, a)
+		var pb := ring_pt(30.0, b)
+		quad(edge, v3(pa, 30.0), v3(pb, 30.0), v3(pb, 30.7), v3(pa, 30.7))
+	edge.generate_normals()
+	var edge_mesh := MeshInstance3D.new()
+	edge_mesh.mesh = edge.commit()
+	var edge_mat := mat(Color("9bdcff"), 2.0, 0.22)
+	edge_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	edge_mesh.material_override = edge_mat
+	add_child(edge_mesh)
 
 func light_cone_mat() -> ShaderMaterial:
 	var sh := Shader.new()
