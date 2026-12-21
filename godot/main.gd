@@ -41,7 +41,7 @@ var kb_pick: OptionButton
 var team_picks := []
 var cam: Camera3D
 var cam_mode := 0   # 0 broadcast-wide, 1 close ball follow
-var zoom := 1.0
+var zoom := 0.9
 var look := Vector3.ZERO
 var clock := 0.0
 var boards := []
@@ -453,10 +453,30 @@ func drop_ball(c: Dictionary, other: Dictionary):
 
 func _unhandled_input(e):
 	if e is InputEventKey and e.pressed and not e.echo:
-		if e.keycode == KEY_Z: cam_mode = 1 - cam_mode
+		if e.keycode == KEY_ESCAPE:
+			if replaying:
+				stop_replay()
+			elif paused:
+				toggle_pause()
+			elif menu.visible:
+				menu.hide()
+			else:
+				menu.show()
+			get_viewport().set_input_as_handled()
+			return
+		if replaying and e.keycode in [KEY_SPACE, KEY_ENTER, KEY_RIGHT]:
+			stop_replay()
+			get_viewport().set_input_as_handled()
+			return
+		if not replaying and e.keycode == KEY_Z:
+			cam_mode = 1 - cam_mode
 		if e.keycode == KEY_EQUAL: zoom = maxf(zoom - 0.15, 0.5)
 		if e.keycode == KEY_MINUS: zoom = minf(zoom + 0.15, 2.0)
 	if e is InputEventMouseButton and e.pressed:
+		if replaying and e.button_index == MOUSE_BUTTON_LEFT:
+			stop_replay()
+			get_viewport().set_input_as_handled()
+			return
 		if e.button_index == MOUSE_BUTTON_WHEEL_UP: zoom = maxf(zoom - 0.1, 0.5)
 		if e.button_index == MOUSE_BUTTON_WHEEL_DOWN: zoom = minf(zoom + 0.1, 2.0)
 
@@ -516,10 +536,10 @@ func build_arena():
 	sun.directional_shadow_max_distance = 180
 	add_child(sun)
 	cam = Camera3D.new()
-	cam.fov = 48
+	cam.fov = 68
 	cam.far = 600
 	add_child(cam)
-	cam.look_at_from_position(Vector3(0, 70, 105), Vector3(0, 0, 0))
+	cam.look_at_from_position(Vector3(0, 68, 85), Vector3(0, 0, 0))
 	cam_attr = CameraAttributesPractical.new()
 	cam_attr.dof_blur_far_enabled = true
 	cam_attr.dof_blur_far_distance = 70.0
@@ -973,18 +993,18 @@ func toast(text: String, col: Color):
 func cam_update(dt: float):
 	if free_cam:
 		return
-	# Keep the whole pitch and both goals in view, with a small eased shift
-	# toward the ball so the action stays centred without a tight chase camera.
+	# Broadcast framing follows the ball enough to keep play centred while retaining
+	# both goals. The close mode is reserved for replays and manual camera switching.
 	var aim := Vector3(
-		clampf(ball.position.x * 0.10, -6.0, 6.0),
-		clampf(ball.position.y * 0.10, 0.0, 1.5),
-		clampf(ball.position.z * 0.075, -3.0, 3.0)
+		clampf(ball.position.x * 0.28, -18.0, 18.0),
+		clampf(ball.position.y * 0.12, 0.0, 2.5),
+		clampf(ball.position.z * 0.24, -12.0, 12.0)
 	)
-	var want := aim + Vector3(0, 70.0, 105.0) * zoom
+	var want := aim + Vector3(0, 68.0, 85.0) * zoom
 	if cam_mode == 1:
 		aim = Vector3(clampf(ball.position.x, -HX + 16, HX - 16), clampf(ball.position.y * 0.4, 0.0, 8.0), clampf(ball.position.z, -HZ + 8, HZ - 8))
 		want = aim + Vector3(0, 20.0 * cam_h, 34) * zoom
-	var k := 1.0 - exp(-4.0 * dt)
+	var k := 1.0 - exp(-5.5 * dt)
 	cam.position = cam.position.lerp(want, k)
 	look = look.lerp(aim, k)
 	cam.look_at(look)
@@ -1687,9 +1707,12 @@ func toggle_pause():
 	if replaying:
 		stop_replay()
 		return
-	if ended or menu.visible:
+	if ended:
 		return
+	if menu.visible:
+		menu.hide()
 	paused = not paused
+	pause_label.text = "PAUSED\n\nESC TO RESUME"
 	pause_label.visible = paused
 
 func record_frame():
@@ -1835,7 +1858,7 @@ func build_overlays(layer: CanvasLayer):
 		else:
 			r.offset_top = -80
 		replay_bars.add_child(r)
-	var rl := heading("● REPLAY", 40, Color("ff4d4d"))
+	var rl := heading("● REPLAY  —  SPACE / ENTER / ESC TO SKIP", 34, Color("ff4d4d"))
 	rl.position = Vector2(30, 18)
 	replay_bars.add_child(rl)
 	replay_bars.hide()
@@ -1901,8 +1924,6 @@ func build_boost_hud():
 
 # ---------- main loops ----------
 func _physics_process(dt):
-	if Input.is_key_pressed(KEY_ESCAPE):
-		menu.show()
 	if menu.visible or paused:
 		return
 	for key in humans:
