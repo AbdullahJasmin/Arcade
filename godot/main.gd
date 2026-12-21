@@ -1662,7 +1662,7 @@ func build_roster():
 	assign_humans()
 	build_boost_hud()
 	refresh_lobby()
-	apply_look(current_look)
+	apply_look(0)
 
 func best_mate(c: Dictionary):
 	var best = null
@@ -2215,8 +2215,6 @@ func screenshot():
 	on_join("y", "Raj", 1)
 	kickoff()
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--look="):
-			apply_look(int(a.substr(7)))
 		if a.begins_with("--camh="):
 			cam_h = float(a.substr(7))
 	var rp := {"x": -9.0, "z": 4.0}
