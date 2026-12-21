@@ -40,3 +40,16 @@ jobs:
           if grep -nE 'SCRIPT ERROR:|^ERROR:|Parse Error:' godot-import.log; then
             exit 1
           fi
+
+      - name: Run goal boundary regression tests when present
+        run: |
+          if [ -f godot/tests/test_goal_bounds.gd ]; then
+            set -o pipefail
+            godot --headless --path godot --script res://tests/test_goal_bounds.gd 2>&1 | tee godot-tests.log
+            if grep -nE 'SCRIPT ERROR:|^ERROR:|Parse Error:' godot-tests.log; then
+              exit 1
+            fi
+            grep -q 'Goal boundary tests: 0 failed' godot-tests.log
+          else
+            echo "No goal boundary test file on this revision; skipping."
+          fi
