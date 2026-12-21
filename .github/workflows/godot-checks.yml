@@ -1,0 +1,51 @@
+name: Godot checks
+
+on:
+  pull_request:
+    paths:
+      - "godot/**"
+      - ".github/workflows/godot-checks.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "godot/**"
+      - ".github/workflows/godot-checks.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  headless:
+    name: Godot 4.8 headless checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Godot 4.8
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.8.0
+          use-dotnet: false
+
+      - name: Verify engine version
+        run: godot --headless --version
+
+      - name: Import project
+        run: |
+          set -o pipefail
+          godot --headless --path godot --import 2>&1 | tee godot-import.log
+          if grep -nE 'SCRIPT ERROR:|^ERROR:|Parse Error:' godot-import.log; then
+            exit 1
+          fi
+
+      - name: Run goal boundary regression tests
+        run: |
+          set -o pipefail
+          godot --headless --path godot --script res://tests/test_goal_bounds.gd 2>&1 | tee godot-tests.log
+          if grep -nE 'SCRIPT ERROR:|^ERROR:|Parse Error:' godot-tests.log; then
+            exit 1
+          fi
+          grep -q 'Goal boundary tests: 0 failed' godot-tests.log
