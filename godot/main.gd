@@ -1009,7 +1009,7 @@ func cam_update(dt: float):
 		clampf(ball.position.z * 0.12, -5.0, 5.0)
 	)
 	var aim := ball.position.lerp(field_focus, zoom)
-	var want := aim + Vector3(0.0, lerpf(12.0, 108.0, zoom), lerpf(18.0, 148.0, zoom))
+	var want := aim + Vector3(0.0, lerpf(12.0, 108.0, zoom) * cam_h, lerpf(18.0, 148.0, zoom))
 	var k := 1.0 - exp(-7.0 * dt)
 	cam.position = cam.position.lerp(want, k)
 	look = look.lerp(aim, k)
@@ -1351,6 +1351,20 @@ func build_roof() -> void:
 	edge_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	edge_mesh.material_override = edge_mat
 	add_child(edge_mesh)
+	# Suspended architectural light bars add readable highlights to the roof structure
+	# and wash the pitch with cool-white arena light without casting extra shadows.
+	var fixture_mat := mat(Color("d9efff"), 3.0, 0.18)
+	for x in [-36.0, 36.0]:
+		for z in [-46.0, 46.0]:
+			var y := roof_height(x, z) - 2.8
+			box(self, Vector3(9.0, 0.32, 1.1), Vector3(x, y, z), fixture_mat)
+			var fixture_light := OmniLight3D.new()
+			fixture_light.light_color = Color("c7e5ff")
+			fixture_light.light_energy = 2.0
+			fixture_light.omni_range = 58.0
+			fixture_light.shadow_enabled = false
+			fixture_light.position = Vector3(x, y - 0.6, z)
+			add_child(fixture_light)
 
 func light_cone_mat() -> ShaderMaterial:
 	var sh := Shader.new()
