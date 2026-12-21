@@ -536,10 +536,10 @@ func build_arena():
 	sun.directional_shadow_max_distance = 180
 	add_child(sun)
 	cam = Camera3D.new()
-	cam.fov = 60
+	cam.fov = 68
 	cam.far = 600
 	add_child(cam)
-	cam.look_at_from_position(Vector3(0, 60, 85), Vector3(0, 0, 0))
+	cam.look_at_from_position(Vector3(0, 68, 85), Vector3(0, 0, 0))
 	cam_attr = CameraAttributesPractical.new()
 	cam_attr.dof_blur_far_enabled = true
 	cam_attr.dof_blur_far_distance = 70.0
@@ -1000,7 +1000,7 @@ func cam_update(dt: float):
 		clampf(ball.position.y * 0.12, 0.0, 2.5),
 		clampf(ball.position.z * 0.24, -12.0, 12.0)
 	)
-	var want := aim + Vector3(0, 60.0, 85.0) * zoom
+	var want := aim + Vector3(0, 68.0, 85.0) * zoom
 	if cam_mode == 1:
 		aim = Vector3(clampf(ball.position.x, -HX + 16, HX - 16), clampf(ball.position.y * 0.4, 0.0, 8.0), clampf(ball.position.z, -HZ + 8, HZ - 8))
 		want = aim + Vector3(0, 20.0 * cam_h, 34) * zoom
