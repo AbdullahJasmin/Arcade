@@ -49,6 +49,8 @@ var address := ""
 var pads := []
 var rim: DirectionalLight3D
 var board: Label3D
+var bots_enabled := false
+var bots_pick: OptionButton
 var roof_nodes := []
 var goal_nodes := []
 var bowl_tiers := 7
@@ -739,7 +741,8 @@ func make_menu():
 	list.add_theme_constant_override("separation", 12)
 	mp.add_child(list)
 	list.add_child(heading("SPIKE BALL", 44, Color("ffd84d")))
-	mode_pick = option(list, "Game mode", ["Spike Rush", "Classic soccer"])
+	mode_pick = option(list, "Game mode", ["Spike Rush", "Classic soccer"], 1)
+	bots_pick = option(list, "Bots", ["Off: stay near, never touch the ball", "On: play for real"], 0)
 	len_pick = option(list, "Match length", ["1 minute", "3 minutes", "5 minutes"], 1)
 	sky_pick = option(list, "Look", ["Arcade Strikers", "Vibrant broadcast", "Storybook", "Sunset arcade"])
 	sky_pick.item_selected.connect(func(i):
@@ -1392,7 +1395,7 @@ func move_ball(dt: float):
 			ball_vel.y = -ball_vel.y * 0.65 if ball_vel.y < -2 else 0.0
 		wall_bounce()
 		for c in cars:
-			if c.dead or c.no_catch > 0.0:
+			if c.dead or c.no_catch > 0.0 or (c.driver == "" and not bots_enabled):
 				continue
 			var loc: Vector3 = c.node.basis.inverse() * (ball.position - c.node.position)
 			var axis_pt := Vector3(clampf(loc.x, -1.2, 1.2), 0.8, 0.0)
@@ -1522,10 +1525,31 @@ func nearest_orb(p: Vector3):
 			best = o
 	return best
 
+func shadow_input(c: Dictionary) -> Dictionary:
+	# Bots that are switched off keep their shape near the ball but never touch it
+	var inp := {"x": 0.0, "z": 0.0, "boost": false, "jump": false, "release": false}
+	if c.dead:
+		return inp
+	var dirx := 1.0 if c.team == 0 else -1.0
+	var role: int = c.slot % 3
+	var fz: float = ((c.slot % 5) - 2.0) * 6.0
+	var target := ball.position + Vector3(-dirx * (10.0 + role * 6.0), 0, fz)
+	target.x = clampf(target.x, -HX + 6.0, HX - 6.0)
+	target.z = clampf(target.z, -HZ + 6.0, HZ - 6.0)
+	var d: Vector3 = target - c.node.position
+	d.y = 0.0
+	if d.length() > 2.5:
+		var dir := d.normalized()
+		inp.x = dir.x
+		inp.z = dir.z
+	return inp
+
 func ai_input(c: Dictionary) -> Dictionary:
 	var inp := {"x": 0.0, "z": 0.0, "boost": false, "jump": false, "release": false}
 	if c.dead:
 		return inp
+	if not bots_enabled:
+		return shadow_input(c)
 	var dirx := 1.0 if c.team == 0 else -1.0
 	var goal := Vector3(HX * dirx, 0, c.aim_z)
 	var my: Vector3 = c.node.position
@@ -1589,7 +1613,7 @@ func switch_score(c: Dictionary) -> float:
 	var d: float = c.node.position.distance_to(predicted)
 	var facing: Vector3 = (predicted - c.node.position).normalized()
 	d -= 4.0 * maxf(c.node.basis.x.dot(facing), 0.0)
-	if carrier != null and carrier.uid == c.uid:
+	if carrier != null and carrier.uid == c.uid and c.driver != "":
 		d -= 40.0
 	return d
 
@@ -1742,6 +1766,7 @@ func restart_match():
 
 func start_match():
 	spike_rush = mode_pick.selected == 0
+	bots_enabled = bots_pick.selected == 1
 	per_side = [1, 2, 3, 4][per_pick.selected]
 	match_len = [60.0, 180.0, 300.0][len_pick.selected]
 	for key in humans.keys():

@@ -65,3 +65,8 @@
 - Arcade Strikers: warm key light with sky-blue shadows, teal rim, pink/teal boards, ink outlines and toon shading on cars, ball and goals, open sky with clouds
 - Modern goals with team-colour bands and a net grid; thicker pitch lines; impact sparks
 - Dev: --lineup-cars and --lineup-goals preview modes (assets/options not committed)
+
+## Update 12
+- Bots menu option: Off (default) bots shadow the ball but never touch it; On they play for real
+- Switching no longer jumps you into a bot that holds the ball
+- Default game mode is now Classic soccer (physics ball); Spike Rush stays optional
