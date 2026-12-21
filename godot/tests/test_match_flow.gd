@@ -1,0 +1,60 @@
+extends SceneTree
+
+const MainScene = preload("res://main.tscn")
+
+var failures := 0
+
+func _initialize() -> void:
+	var game: Variant = MainScene.instantiate()
+	root.add_child(game)
+	await process_frame
+
+	_check(game.menu.visible, "main scene opens on the lobby menu")
+	_check(game.ball != null, "ball is created on startup")
+	_check(game.cars.size() == 6, "default roster creates six cars")
+	_check(game.net.http.is_listening(), "phone HTTP server listens")
+	_check(game.net.wss.is_listening(), "phone WebSocket server listens")
+
+	game.start_match()
+	_check(not game.menu.visible, "starting a match closes the lobby")
+	_check(game.cars.size() == 6, "starting a match keeps the six-car roster")
+	_check(is_equal_approx(game.time_left, game.match_len), "match timer resets to selected length")
+
+	game.on_join("phone-test", "Phone Test", 0)
+	_check(game.humans.has("phone-test"), "phone join creates a player session")
+	var assigned_uid: int = game.humans["phone-test"].ctrl
+	var phone_car: Dictionary = game.find_uid(assigned_uid)
+	_check(not phone_car.is_empty(), "joined phone is assigned a car")
+
+	game.on_controls("phone-test", {
+		"x": 0.6,
+		"y": -0.8,
+		"boost": true,
+		"jump": true,
+		"release": false
+	})
+	var phone_input: Dictionary = game.humans["phone-test"].input
+	_check(is_equal_approx(phone_input.x, 0.6), "phone horizontal axis is mapped")
+	_check(is_equal_approx(phone_input.z, -0.8), "phone vertical axis is mapped to game depth")
+	_check(phone_input.boost and phone_input.jump, "phone boost and jump buttons are mapped")
+
+	var start_position: Vector3 = phone_car.node.position
+	for i in 30:
+		await physics_frame
+	_check(phone_car.node.position.distance_to(start_position) > 0.05, "phone input moves the assigned car")
+	_check(game.time_left < game.match_len, "match simulation advances")
+
+	game.net.http.stop()
+	game.net.wss.stop()
+	game.free()
+	await process_frame
+
+	print("Match flow tests: %d failed" % failures)
+	quit(1 if failures > 0 else 0)
+
+func _check(condition: bool, label: String) -> void:
+	if condition:
+		print("PASS: %s" % label)
+	else:
+		failures += 1
+		push_error("FAIL: %s" % label)

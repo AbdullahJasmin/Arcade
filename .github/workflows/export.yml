@@ -1,20 +1,64 @@
 name: export-godot
-on: [push, workflow_dispatch]
+
+on:
+  pull_request:
+    paths:
+      - "godot/**"
+      - ".github/workflows/export.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "godot/**"
+      - ".github/workflows/export.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
   export:
+    name: Export Godot 4.8 builds
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: chickensoft-games/setup-godot@v2
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Godot 4.8 and export templates
+        uses: chickensoft-games/setup-godot@v2
         with:
-          version: 4.7.2
+          version: 4.8.0
           use-dotnet: false
           include-templates: true
-      - run: mkdir -p build/windows build/macos
-      - run: godot --headless --path godot --import
-      - run: godot --headless --path godot --export-release "Windows" ../build/windows/SpikeBall.exe
-      - run: godot --headless --path godot --export-release "macOS" ../build/macos/SpikeBall.zip
-      - uses: actions/upload-artifact@v4
+
+      - name: Import project and export desktop builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/windows build/macos
+
+          godot --headless --path godot --import 2>&1 | tee godot-import.log
+          if grep -nE 'SCRIPT ERROR:|^ERROR:|Parse Error:' godot-import.log; then
+            exit 1
+          fi
+
+          godot --headless --path godot --export-release "Windows" ../build/windows/SpikeBall.exe 2>&1 | tee windows-export.log
+          if grep -nE 'SCRIPT ERROR:|^ERROR:|Parse Error:' windows-export.log; then
+            exit 1
+          fi
+
+          godot --headless --path godot --export-release "macOS" ../build/macos/SpikeBall.zip 2>&1 | tee macos-export.log
+          if grep -nE 'SCRIPT ERROR:|^ERROR:|Parse Error:' macos-export.log; then
+            exit 1
+          fi
+
+          test -s build/windows/SpikeBall.exe
+          test -s build/macos/SpikeBall.zip
+
+      - name: Upload desktop builds
+        uses: actions/upload-artifact@v4
         with:
-          name: spikeball
+          name: spike-ball-desktop
           path: build/
+          if-no-files-found: error
