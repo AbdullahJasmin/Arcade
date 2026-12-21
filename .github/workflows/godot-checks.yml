@@ -65,6 +65,20 @@ jobs:
           fi
           grep -q 'Match flow tests: 0 failed' godot-match-flow.log
 
+      - name: Test real phone HTTP and WebSocket connections
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          godot --headless --path godot --script res://tests/test_phone_connection.gd 2>&1 | tee godot-phone-connection.log
+          if grep -nE 'SCRIPT ERROR:|Parse Error:' godot-phone-connection.log; then
+            exit 1
+          fi
+          # Ignore only the known Dummy-renderer material diagnostic.
+          if grep -n '^ERROR:' godot-phone-connection.log | grep -v 'Parameter "material" is null'; then
+            exit 1
+          fi
+          grep -q 'Phone connection tests: 0 failed' godot-phone-connection.log
+
       - name: Boot the actual main scene
         timeout-minutes: 3
         run: |
