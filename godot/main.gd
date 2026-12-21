@@ -2386,8 +2386,10 @@ func apply_look(i: int):
 	for pm2 in panel_mats:
 		pm2.emission_energy_multiplier = 0.5
 	restyle_cars(L.toon, outline_mat(Color("1a1030"), 0.05) if L.outline else null)
-	# Keep the goal's own frame and net materials intact; a null overlay on
-	# shader-backed goal meshes triggers renderer errors on Godot's headless backend.
+	var go: ShaderMaterial = outline_mat(Color("1a1030"), 0.1) if L.outline else null
+	for g in goal_nodes:
+		for m in g.find_children("*", "MeshInstance3D", true, false):
+			m.material_overlay = go if m.material_override is StandardMaterial3D else null
 
 func spark(pos: Vector3, power: float):
 	var p := CPUParticles3D.new()
