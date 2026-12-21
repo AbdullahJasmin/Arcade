@@ -1,0 +1,42 @@
+name: Godot 4.8 project validation
+
+on:
+  pull_request:
+    paths:
+      - "godot/**"
+      - ".github/workflows/godot-import.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "godot/**"
+      - ".github/workflows/godot-import.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  import:
+    name: Import project with Godot 4.8
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Godot 4.8
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.8.0
+          use-dotnet: false
+
+      - name: Verify engine version
+        run: godot --headless --version
+
+      - name: Import project
+        run: |
+          set -o pipefail
+          godot --headless --path godot --import 2>&1 | tee godot-import.log
+          if grep -nE 'SCRIPT ERROR:|^ERROR:|Parse Error:' godot-import.log; then
+            exit 1
+          fi
