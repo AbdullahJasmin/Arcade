@@ -36,7 +36,6 @@ var menu: Control
 var env: Environment
 var sun: DirectionalLight3D
 var mode_pick: OptionButton
-var sky_pick: OptionButton
 var kb_pick: OptionButton
 var team_picks := []
 var cam: Camera3D
@@ -54,7 +53,6 @@ var bots_pick: OptionButton
 var roof_nodes := []
 var goal_nodes := []
 var bowl_tiers := 7
-var current_look := 3
 var grass_mats := []
 var ball_mat: StandardMaterial3D
 var free_cam := false
@@ -695,11 +693,11 @@ func start_audio():
 func panel() -> PanelContainer:
 	var p := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color("141836", 0.94)
+	sb.bg_color = Color("141836", 0.88)
 	sb.set_corner_radius_all(20)
 	sb.set_border_width_all(2)
 	sb.border_color = Color("3d4590")
-	sb.set_content_margin_all(26)
+	sb.set_content_margin_all(20)
 	p.add_theme_stylebox_override("panel", sb)
 	return p
 
@@ -732,7 +730,7 @@ func make_menu():
 	layer.layer = 10
 	add_child(layer)
 	var dim := ColorRect.new()
-	dim.color = Color(0.02, 0.03, 0.09, 0.6)
+	dim.color = Color(0.02, 0.03, 0.09, 0.34)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(dim)
 	menu = dim
@@ -740,16 +738,16 @@ func make_menu():
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.add_child(center)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 28)
+	row.add_theme_constant_override("separation", 18)
 	center.add_child(row)
 	var jp := panel()
 	row.add_child(jp)
 	var jl := VBoxContainer.new()
-	jl.add_theme_constant_override("separation", 12)
+	jl.add_theme_constant_override("separation", 8)
 	jp.add_child(jl)
 	jl.add_child(heading("JOIN WITH YOUR PHONE", 26, Color("ffd84d")))
 	qr_rect = TextureRect.new()
-	qr_rect.custom_minimum_size = Vector2(300, 300)
+	qr_rect.custom_minimum_size = Vector2(220, 220)
 	qr_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	qr_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	qr_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -762,21 +760,18 @@ func make_menu():
 	jl.add_child(alt_label)
 	jl.add_child(heading("Players", 22, Color("8fd8ff")))
 	lobby_box = VBoxContainer.new()
-	lobby_box.custom_minimum_size = Vector2(0, 130)
+	lobby_box.custom_minimum_size = Vector2(0, 90)
 	jl.add_child(lobby_box)
 	var mp := panel()
 	row.add_child(mp)
 	var list := VBoxContainer.new()
-	list.add_theme_constant_override("separation", 12)
+	list.add_theme_constant_override("separation", 8)
 	mp.add_child(list)
-	list.add_child(heading("SPIKE BALL", 44, Color("ffd84d")))
+	list.add_child(heading("SPIKE BALL", 38, Color("ffd84d")))
+	list.add_child(heading("A stadium-sized battle", 15, Color("aebbe8")))
 	mode_pick = option(list, "Game mode", ["Spike Rush", "Classic soccer"], 1)
 	bots_pick = option(list, "Bots", ["Off: stay near, never touch the ball", "On: play for real"], 0)
 	len_pick = option(list, "Match length", ["1 minute", "3 minutes", "5 minutes"], 1)
-	sky_pick = option(list, "Look", ["Arcade Strikers", "Vibrant broadcast", "Storybook", "Sunset arcade"])
-	sky_pick.item_selected.connect(func(i):
-		current_look = [3, 0, 1, 2][i]
-		apply_look(current_look))
 	per_pick = option(list, "Cars per side", ["1", "2", "3", "4"], 2)
 	kb_pick = option(list, "Keyboard players", ["0", "1 (WASD)", "2 (WASD + arrows)"], 0)
 	team_picks = [option(list, "Keyboard P1 team", ["Red", "Blue"], 0), option(list, "Keyboard P2 team", ["Red", "Blue"], 1)]
