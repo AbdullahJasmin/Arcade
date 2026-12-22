@@ -467,7 +467,7 @@ func _unhandled_input(e):
 			elif paused:
 				toggle_pause()
 			else:
-				menu.show()
+				toggle_pause()
 			get_viewport().set_input_as_handled()
 			return
 		if replaying and e.keycode in [KEY_SPACE, KEY_ENTER, KEY_RIGHT]:
@@ -997,16 +997,14 @@ func toast(text: String, col: Color):
 func cam_update(dt: float):
 	if free_cam:
 		return
-	# 0 = ball-focused, 0.28 = default gameplay framing, 1 = full stadium.
+	# Keep the camera in a three-quarter angle and frame the live play, not the whole stadium.
 	var field_focus := Vector3(
-		clampf(ball.position.x * 0.12, -8.0, 8.0),
-		clampf(ball.position.y * 0.06, 0.0, 1.5),
-		clampf(ball.position.z * 0.12, -5.0, 5.0)
+		clampf(ball.position.x * 0.10, -6.0, 6.0),
+		clampf(ball.position.y * 0.08, 0.0, 1.8),
+		clampf(ball.position.z * 0.10, -4.0, 4.0)
 	)
 	var aim := ball.position.lerp(field_focus, zoom)
-	# Elevated sideline broadcast rig: diagonal corner view, not a bird's-eye camera.
-	# The camera stays inside the stadium bowl and tracks the ball while retaining both goals.
-	var want := aim + Vector3(lerpf(28.0, 72.0, zoom), lerpf(18.0, 56.0, zoom) * cam_h, lerpf(58.0, 112.0, zoom))
+	var want := aim + Vector3(lerpf(22.0, 48.0, zoom), lerpf(30.0, 58.0, zoom) * cam_h, lerpf(42.0, 86.0, zoom))
 	var k := 1.0 - exp(-7.0 * dt)
 	cam.position = cam.position.lerp(want, k)
 	look = look.lerp(aim, k)
@@ -1875,7 +1873,8 @@ func auto_switch(dt: float):
 		var best = best_for(h, cur)
 		if best == null:
 			continue
-		if cur.dead or (h.cool <= 0.0 and switch_score(cur) - switch_score(best) > 7.0):
+		# Keep a living player's control on their selected car. Only reassign after destruction.
+		if cur.dead:
 			swap_car(key, cur, best)
 			h.cool = 1.0
 
