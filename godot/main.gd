@@ -40,7 +40,7 @@ var kb_pick: OptionButton
 var team_picks := []
 var cam: Camera3D
 var cam_mode := 0   # 0 broadcast-wide, 1 close ball follow
-var zoom := 0.45
+var zoom := 0.32
 var look := Vector3.ZERO
 var clock := 0.0
 var boards := []
@@ -542,15 +542,15 @@ func build_arena():
 	sun.directional_shadow_max_distance = 180
 	add_child(sun)
 	cam = Camera3D.new()
-	cam.fov = 64
+	cam.fov = 66
 	cam.far = 600
 	add_child(cam)
 	cam.look_at_from_position(Vector3(0, 68, 85), Vector3(0, 0, 0))
 	cam_attr = CameraAttributesPractical.new()
-	cam_attr.dof_blur_far_enabled = true
+	cam_attr.dof_blur_far_enabled = false
 	cam_attr.dof_blur_far_distance = 70.0
 	cam_attr.dof_blur_far_transition = 40.0
-	cam_attr.dof_blur_amount = 0.07
+	cam_attr.dof_blur_amount = 0.015
 	cam.attributes = cam_attr
 	rim = DirectionalLight3D.new()
 	rim.light_energy = 0.9
@@ -1244,7 +1244,69 @@ func build_bowl():
 		rail_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		rail_mesh.material_override = rail_mat
 		add_child(rail_mesh)
+	build_concourse_architecture()
 	board = label(self, "", Vector3(0, 31.0, -(HZ + 30.0)), 220, Color.WHITE)
+
+
+func build_concourse_architecture() -> void:
+	# Broad architectural fascia makes the two seating bowls read as real stadium decks.
+	var fascia_mat := mat(Color("17283b"), 0.08, 0.34)
+	fascia_mat.metallic = 0.58
+	var glass_mat := mat(Color(0.12, 0.34, 0.48, 0.42), 0.12, 0.2)
+	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass_mat.metallic = 0.42
+	glass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var trim_mat := mat(Color("9bdcff"), 1.15, 0.24)
+	var mullion_mat := mat(Color("526b80"), 0.04, 0.3)
+	mullion_mat.metallic = 0.72
+	for deck in 2:
+		var radius := 24.0 if deck == 0 else 45.0
+		var y0 := 13.7 if deck == 0 else 26.4
+		var y1 := 15.6 if deck == 0 else 28.5
+		var fascia := SurfaceTool.new()
+		fascia.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var glazing := SurfaceTool.new()
+		glazing.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var trim := SurfaceTool.new()
+		trim.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in 192:
+			var a := TAU * float(i) / 192.0
+			var b := TAU * float(i + 1) / 192.0
+			var pa := ring_pt(radius, a)
+			var pb := ring_pt(radius, b)
+			var qa := ring_pt(radius + 0.75, a)
+			var qb := ring_pt(radius + 0.75, b)
+			quad(fascia, v3(pa, y0), v3(pb, y0), v3(pb, y1), v3(pa, y1))
+			quad(glazing, v3(qa, y0 + 0.22), v3(qb, y0 + 0.22), v3(qb, y1 - 0.16), v3(qa, y1 - 0.16))
+			quad(trim, v3(qa, y0), v3(qb, y0), v3(qb, y0 + 0.16), v3(qa, y0 + 0.16))
+			quad(trim, v3(qa, y1 - 0.13), v3(qb, y1 - 0.13), v3(qb, y1), v3(qa, y1))
+		for st in [fascia, glazing, trim]:
+			st.generate_normals()
+		var fm := MeshInstance3D.new()
+		fm.mesh = fascia.commit()
+		fm.material_override = fascia_mat
+		fm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(fm)
+		var gm := MeshInstance3D.new()
+		gm.mesh = glazing.commit()
+		gm.material_override = glass_mat
+		gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(gm)
+		var tm := MeshInstance3D.new()
+		tm.mesh = trim.commit()
+		tm.material_override = trim_mat
+		tm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(tm)
+		# Repeated steel mullions and illuminated access portals add human scale.
+		for i in 32:
+			var a := TAU * float(i) / 32.0
+			var p := ring_pt(radius + 0.86, a)
+			var post := box(self, Vector3(0.32, y1 - y0 - 0.12, 0.42), Vector3(p.x, (y0 + y1) * 0.5, p.y), mullion_mat)
+			post.rotation.y = -a
+			if i % 4 == 0:
+				var portal_mat := mat(Color("d9f1ff"), 1.7, 0.22)
+				var light := box(self, Vector3(2.8, 0.12, 0.18), Vector3(p.x, y1 + 0.12, p.y), portal_mat)
+				light.rotation.y = -a
 
 func roof_height(x: float, z: float) -> float:
 	var nx := clampf(x / 92.0, -1.0, 1.0)
@@ -1308,7 +1370,7 @@ func build_roof() -> void:
 	glass_surface.generate_normals()
 	var glass := MeshInstance3D.new()
 	glass.mesh = glass_surface.commit()
-	var glass_mat := mat(Color(0.18, 0.42, 0.62, 0.16), 0.08, 0.22)
+	var glass_mat := mat(Color(0.22, 0.48, 0.64, 0.11), 0.04, 0.26)
 	glass_mat.metallic = 0.38
 	glass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	glass.material_override = glass_mat
@@ -1317,8 +1379,8 @@ func build_roof() -> void:
 	frame_surface.generate_normals()
 	var frame := MeshInstance3D.new()
 	frame.mesh = frame_surface.commit()
-	var steel_mat := mat(Color("25364a"), 0.12, 0.32)
-	steel_mat.metallic = 0.72
+	var steel_mat := mat(Color("42596d"), 0.06, 0.28)
+	steel_mat.metallic = 0.82
 	frame.material_override = steel_mat
 	add_child(frame)
 	# Heavy columns and end trusses support the canopy.
@@ -1459,12 +1521,12 @@ func set_sky(i: int):
 		env.sky.sky_material = pm
 	env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 1.0 if day else 0.8
+	env.ambient_light_energy = 1.15 if day else 1.0
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = 1.0 if day else 1.1
 	env.ssao_enabled = true
-	env.glow_intensity = 0.15 if day else (0.6 if night else 0.3)
+	env.glow_intensity = 0.12 if day else (0.38 if night else 0.24)
 	if day:
 		sun.light_color = Color("fff3df")
 		sun.light_energy = 2.4
