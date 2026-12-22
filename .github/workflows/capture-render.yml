@@ -1,20 +1,20 @@
-name: Capture real game render
+name: Build Linux and capture real game render
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - "godot/**"
       - ".github/workflows/capture-render.yml"
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  capture:
-    name: Run game and capture rendered frame
+  linux:
+    name: Export, launch and capture Spike Ball on Linux
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -25,25 +25,49 @@ jobs:
           version: 4.8.0
           use-dotnet: false
 
-      - name: Install capture utilities
-        run: sudo apt-get update && sudo apt-get install -y xvfb ffmpeg
+      - name: Install Linux display and export dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb ffmpeg unzip
+
+      - name: Install matching Godot export templates
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates/4.8.stable
+          curl -L --fail --retry 3 https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz -o /tmp/templates.tpz
+          unzip -q /tmp/templates.tpz -d /tmp/godot-templates
+          cp -a /tmp/godot-templates/templates/. ~/.local/share/godot/export_templates/4.8.stable/
 
       - name: Import project
-        run: godot --headless --path godot --import
+        run: godot --headless --path godot --editor --import --quit
 
-      - name: Run the actual game under a virtual display
+      - name: Export Linux desktop build
+        run: |
+          mkdir -p build/linux
+          godot --headless --path godot --editor --export-release "Linux" build/linux/SpikeBall.x86_64
+          test -s build/linux/SpikeBall.x86_64
+
+      - name: Launch exported Linux game
+        run: |
+          chmod +x build/linux/SpikeBall.x86_64
+          timeout 12s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 build/linux/SpikeBall.x86_64 --rendering-method gl_compatibility --quit-after 5 || test "$?" -eq 124
+
+      - name: Capture an actual game frame
         run: |
           set -euo pipefail
-          xvfb-run -a godot --path godot --rendering-method gl_compatibility --write-movie /tmp/spike-ball.avi --quit-after 120
-
-      - name: Extract a real gameplay frame
-        run: |
-          ffmpeg -y -sseof -1 -i /tmp/spike-ball.avi -frames:v 1 -update 1 spike-ball-render.png
+          xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 godot --path godot --rendering-method gl_compatibility --write-movie /tmp/spike-ball.avi --fixed-fps 1 --quit-after 1
+          ffmpeg -y -i /tmp/spike-ball.avi -frames:v 1 spike-ball-render.png
           test -s spike-ball-render.png
 
-      - name: Upload captured render
+      - name: Package Linux build
+        run: |
+          cp godot/PLAYTEST.md build/linux/README-PLAYTEST.md
+          tar -czf SpikeBall-Linux-x86_64.tar.gz -C build/linux .
+
+      - name: Upload Linux build and real render
         uses: actions/upload-artifact@v4
         with:
-          name: spike-ball-real-render
-          path: spike-ball-render.png
+          name: spike-ball-linux-and-render
+          path: |
+            SpikeBall-Linux-x86_64.tar.gz
+            spike-ball-render.png
           if-no-files-found: error
