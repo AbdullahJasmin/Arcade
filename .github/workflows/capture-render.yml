@@ -1,0 +1,49 @@
+name: Capture real game render
+
+on:
+  pull_request:
+    paths:
+      - "godot/**"
+      - ".github/workflows/capture-render.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    name: Run game and capture rendered frame
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Godot 4.8
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.8.0
+          use-dotnet: false
+
+      - name: Install capture utilities
+        run: sudo apt-get update && sudo apt-get install -y xvfb ffmpeg
+
+      - name: Import project
+        run: godot --headless --path godot --import
+
+      - name: Run the actual game under a virtual display
+        run: |
+          set -euo pipefail
+          xvfb-run -a godot --path godot --rendering-method gl_compatibility --write-movie /tmp/spike-ball.avi --quit-after 120
+
+      - name: Extract a real gameplay frame
+        run: |
+          ffmpeg -y -sseof -1 -i /tmp/spike-ball.avi -frames:v 1 -update 1 spike-ball-render.png
+          test -s spike-ball-render.png
+
+      - name: Upload captured render
+        uses: actions/upload-artifact@v4
+        with:
+          name: spike-ball-real-render
+          path: spike-ball-render.png
+          if-no-files-found: error
