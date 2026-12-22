@@ -1280,8 +1280,9 @@ func build_concourse_architecture() -> void:
 			quad(glazing, v3(qa, y0 + 0.22), v3(qb, y0 + 0.22), v3(qb, y1 - 0.16), v3(qa, y1 - 0.16))
 			quad(trim, v3(qa, y0), v3(qb, y0), v3(qb, y0 + 0.16), v3(qa, y0 + 0.16))
 			quad(trim, v3(qa, y1 - 0.13), v3(qb, y1 - 0.13), v3(qb, y1), v3(qa, y1))
-		for st in [fascia, glazing, trim]:
-			st.generate_normals()
+		fascia.generate_normals()
+		glazing.generate_normals()
+		trim.generate_normals()
 		var fm := MeshInstance3D.new()
 		fm.mesh = fascia.commit()
 		fm.material_override = fascia_mat
