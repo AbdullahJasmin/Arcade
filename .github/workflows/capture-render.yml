@@ -29,7 +29,7 @@ jobs:
       - name: Install display and capture tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xdotool ffmpeg
+          sudo apt-get install -y xvfb xdotool ffmpeg tesseract-ocr
 
       - name: Import and validate the Godot project
         shell: bash
@@ -52,7 +52,7 @@ jobs:
           test -s build/linux/SpikeBall.x86_64
           chmod +x build/linux/SpikeBall.x86_64
 
-      - name: Launch game, start a match and capture the running scene
+      - name: Launch game, start a match and verify the captured scene
         shell: bash
         run: |
           set -euo pipefail
@@ -65,12 +65,31 @@ jobs:
           cd build/linux
           LIBGL_ALWAYS_SOFTWARE=1 GODOT_SILENCE_ROOT_WARNING=1 ./SpikeBall.x86_64 --rendering-method gl_compatibility >/tmp/spike-ball.log 2>&1 &
           GAME_PID=$!
-          sleep 10
+
+          # The exported game can take noticeably longer than the editor to boot
+          # under software rendering. Do not click while the Godot splash is up.
+          for attempt in $(seq 1 30); do
+            sleep 1
+            if xdotool getactivewindow getwindowname 2>/dev/null | grep -qiE 'Spike Ball|SpikeBall|Arcade'; then
+              break
+            fi
+          done
+          sleep 5
+          xdotool getactivewindow getwindowname | tee /tmp/window-title.txt
+          xdotool getactivewindow getwindowgeometry
           xdotool mousemove 980 677 click 1
-          sleep 6
-          ffmpeg -y -f x11grab -video_size 1600x900 -i :99.0 -frames:v 1 /tmp/spike-ball-in-match.png
-          test -s /tmp/spike-ball-in-match.png
+          sleep 8
+
+          ffmpeg -y -f x11grab -video_size 1600x900 -i :99.0 -frames:v 1 -update 1 /tmp/spike-ball-in-match.png
+          tesseract /tmp/spike-ball-in-match.png stdout 2>/dev/null | tee /tmp/render-ocr.txt
+          if ! grep -qiE 'RED|BLUE|MATCH|SCORE|BOOST|PAUSE' /tmp/render-ocr.txt; then
+            echo "Captured frame does not contain recognizable in-match HUD text."
+            cat /tmp/spike-ball.log
+            exit 1
+          fi
           cp /tmp/spike-ball-in-match.png ../../spike-ball-in-match.png
+          cp /tmp/spike-ball.log ../../spike-ball-runtime.log
+          cp /tmp/render-ocr.txt ../../spike-ball-render-ocr.txt
           kill "$GAME_PID" 2>/dev/null || true
 
       - name: Package Linux build
@@ -78,11 +97,13 @@ jobs:
           cp godot/PLAYTEST.md build/linux/README-PLAYTEST.md
           tar -czf SpikeBall-Linux-x86_64.tar.gz -C build/linux .
 
-      - name: Upload Linux build and in-match render
+      - name: Upload Linux build and verified in-match render
         uses: actions/upload-artifact@v4
         with:
           name: spike-ball-linux-and-in-match-render
           path: |
             SpikeBall-Linux-x86_64.tar.gz
             spike-ball-in-match.png
+            spike-ball-runtime.log
+            spike-ball-render-ocr.txt
           if-no-files-found: error
