@@ -155,7 +155,6 @@ func _ready():
 	make_ball()
 	make_hud()
 	make_menu()
-	set_sky(0)
 	add_child(net)
 	net.joined.connect(on_join)
 	net.left.connect(on_left)
@@ -169,6 +168,7 @@ func _ready():
 	refresh_qr()
 	start_audio()
 	build_roster()
+	set_sky(0)
 	kickoff()
 	if "--shot" in OS.get_cmdline_user_args():
 		screenshot()
@@ -1004,7 +1004,9 @@ func cam_update(dt: float):
 		clampf(ball.position.z * 0.12, -5.0, 5.0)
 	)
 	var aim := ball.position.lerp(field_focus, zoom)
-	var want := aim + Vector3(0.0, lerpf(12.0, 108.0, zoom) * cam_h, lerpf(18.0, 148.0, zoom))
+	# Elevated sideline broadcast rig: diagonal corner view, not a bird's-eye camera.
+	# The camera stays inside the stadium bowl and tracks the ball while retaining both goals.
+	var want := aim + Vector3(lerpf(28.0, 72.0, zoom), lerpf(18.0, 56.0, zoom) * cam_h, lerpf(58.0, 112.0, zoom))
 	var k := 1.0 - exp(-7.0 * dt)
 	cam.position = cam.position.lerp(want, k)
 	look = look.lerp(aim, k)
@@ -1383,16 +1385,19 @@ func build_roof() -> void:
 	var steel_mat := mat(Color("42596d"), 0.06, 0.28)
 	steel_mat.metallic = 0.82
 	frame.material_override = steel_mat
+	frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(frame)
 	# Heavy columns and end trusses support the canopy.
 	for x in [-82.0, -42.0, 0.0, 42.0, 82.0]:
 		for z in [-57.0, 57.0]:
 			var top := roof_height(x, z)
-			box(self, Vector3(1.3, top - 13.0, 1.3), Vector3(x, (top + 13.0) / 2.0, z), steel_mat)
+			var column := box(self, Vector3(1.3, top - 13.0, 1.3), Vector3(x, (top + 13.0) / 2.0, z), steel_mat)
+			column.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for z in [-38.0, 0.0, 38.0]:
 		for x in [-88.0, 88.0]:
 			var top := roof_height(x, z)
-			box(self, Vector3(1.3, top - 13.0, 1.3), Vector3(x, (top + 13.0) / 2.0, z), steel_mat)
+			var column := box(self, Vector3(1.3, top - 13.0, 1.3), Vector3(x, (top + 13.0) / 2.0, z), steel_mat)
+			column.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Cool illuminated strip along the roof perimeter.
 	var edge := SurfaceTool.new()
 	edge.begin(Mesh.PRIMITIVE_TRIANGLES)
