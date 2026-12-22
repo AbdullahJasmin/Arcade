@@ -91,8 +91,9 @@ jobs:
           xdotool getwindowname "$GAME_WINDOW"
           xdotool getwindowgeometry "$GAME_WINDOW"
           sleep 6
-          # Match the 1600x900 lobby layout and click its Start Match control.
-          xdotool mousemove --window "$GAME_WINDOW" 980 677 click 1
+          # Godot's window is 1280x720 on the 1600x900 Xvfb desktop.
+          # Scale the known 1600x900 Start Match point into window coordinates.
+          xdotool mousemove --window "$GAME_WINDOW" 784 542 click 1
           sleep 8
 
           ffmpeg -y -f x11grab -video_size 1600x900 -i :99.0 -frames:v 1 /tmp/spike-ball-in-match.png
