@@ -40,7 +40,7 @@ var kb_pick: OptionButton
 var team_picks := []
 var cam: Camera3D
 var cam_mode := 0   # 0 broadcast-wide, 1 close ball follow
-var zoom := 0.32
+var zoom := 0.4
 var look := Vector3.ZERO
 var clock := 0.0
 var boards := []
@@ -542,7 +542,7 @@ func build_arena():
 	sun.directional_shadow_max_distance = 180
 	add_child(sun)
 	cam = Camera3D.new()
-	cam.fov = 66
+	cam.fov = 70
 	cam.far = 600
 	add_child(cam)
 	cam.look_at_from_position(Vector3(0, 68, 85), Vector3(0, 0, 0))
