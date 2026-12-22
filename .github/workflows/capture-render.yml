@@ -48,8 +48,8 @@ jobs:
 
       - name: Launch exported Linux game
         run: |
-          chmod +x build/linux/SpikeBall.x86_64
-          timeout 12s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 build/linux/SpikeBall.x86_64 --rendering-method gl_compatibility --quit-after 5 || test "$?" -eq 124
+          chmod +x godot/build/linux/SpikeBall.x86_64
+          timeout 12s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 godot/build/linux/SpikeBall.x86_64 --rendering-method gl_compatibility --quit-after 5 || test "$?" -eq 124
 
       - name: Capture an actual game frame
         run: |
