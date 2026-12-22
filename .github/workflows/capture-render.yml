@@ -1,0 +1,87 @@
+name: Build Linux and capture in-match render
+
+on:
+  pull_request:
+    paths:
+      - "godot/**"
+      - ".github/workflows/capture-render.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Export, launch and capture a real match
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Godot 4.8 and export templates
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.8.0
+          use-dotnet: false
+          include-templates: true
+
+      - name: Install display and capture tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xdotool ffmpeg
+
+      - name: Import and validate the Godot project
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path godot --editor --import 2>&1 | tee import.log
+          if grep -nE 'SCRIPT ERROR:|^ERROR:|Parse Error:' import.log; then
+            exit 1
+          fi
+
+      - name: Export Linux desktop build
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/linux
+          godot --headless --path godot --export-release "Linux" ../build/linux/SpikeBall.x86_64 2>&1 | tee export.log
+          if grep -nE 'SCRIPT ERROR:|^ERROR:|Parse Error:' export.log; then
+            exit 1
+          fi
+          test -s build/linux/SpikeBall.x86_64
+          chmod +x build/linux/SpikeBall.x86_64
+
+      - name: Launch game, start a match and capture the running scene
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DISPLAY=:99
+          Xvfb :99 -screen 0 1600x900x24 >/tmp/xvfb.log 2>&1 &
+          XVFB_PID=$!
+          trap 'kill "$GAME_PID" "$XVFB_PID" 2>/dev/null || true' EXIT
+          sleep 2
+          cd build/linux
+          LIBGL_ALWAYS_SOFTWARE=1 GODOT_SILENCE_ROOT_WARNING=1 ./SpikeBall.x86_64 --rendering-method gl_compatibility >/tmp/spike-ball.log 2>&1 &
+          GAME_PID=$!
+          sleep 10
+          xdotool mousemove 980 677 click 1
+          sleep 6
+          ffmpeg -y -f x11grab -video_size 1600x900 -i :99.0 -frames:v 1 /tmp/spike-ball-in-match.png
+          test -s /tmp/spike-ball-in-match.png
+          cp /tmp/spike-ball-in-match.png ../../spike-ball-in-match.png
+          kill "$GAME_PID" 2>/dev/null || true
+
+      - name: Package Linux build
+        run: |
+          cp godot/PLAYTEST.md build/linux/README-PLAYTEST.md
+          tar -czf SpikeBall-Linux-x86_64.tar.gz -C build/linux .
+
+      - name: Upload Linux build and in-match render
+        uses: actions/upload-artifact@v4
+        with:
+          name: spike-ball-linux-and-in-match-render
+          path: |
+            SpikeBall-Linux-x86_64.tar.gz
+            spike-ball-in-match.png
+          if-no-files-found: error
