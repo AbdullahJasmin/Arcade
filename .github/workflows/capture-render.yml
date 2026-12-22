@@ -35,7 +35,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          godot --headless --path godot --editor --import 2>&1 | tee import.log
+          godot --headless --path godot --editor --import --quit 2>&1 | tee import.log
           if grep -nE 'SCRIPT ERROR:|^ERROR:|Parse Error:' import.log; then
             exit 1
           fi
@@ -59,6 +59,7 @@ jobs:
           export DISPLAY=:99
           Xvfb :99 -screen 0 1600x900x24 >/tmp/xvfb.log 2>&1 &
           XVFB_PID=$!
+          GAME_PID=0
           trap 'kill "$GAME_PID" "$XVFB_PID" 2>/dev/null || true' EXIT
           sleep 2
           cd build/linux
