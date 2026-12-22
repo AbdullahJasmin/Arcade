@@ -42,14 +42,14 @@ jobs:
 
       - name: Export Linux desktop build
         run: |
-          mkdir -p godot/build/linux
-          godot --headless --path godot --editor --export-release "Linux" godot/build/linux/SpikeBall.x86_64
-          test -s godot/build/linux/SpikeBall.x86_64
+          mkdir -p build/linux
+          godot --headless --path godot --editor --export-release "Linux" ../build/linux/SpikeBall.x86_64
+          test -s build/linux/SpikeBall.x86_64
 
       - name: Launch exported Linux game
         run: |
-          chmod +x godot/build/linux/SpikeBall.x86_64
-          timeout 12s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 godot/build/linux/SpikeBall.x86_64 --rendering-method gl_compatibility --quit-after 5 || test "$?" -eq 124
+          chmod +x build/linux/SpikeBall.x86_64
+          timeout 12s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 build/linux/SpikeBall.x86_64 --rendering-method gl_compatibility --quit-after 5 || test "$?" -eq 124
 
       - name: Capture an actual game frame
         run: |
@@ -60,8 +60,8 @@ jobs:
 
       - name: Package Linux build
         run: |
-          cp godot/PLAYTEST.md godot/build/linux/README-PLAYTEST.md
-          tar -czf SpikeBall-Linux-x86_64.tar.gz -C godot/build/linux .
+          cp godot/PLAYTEST.md build/linux/README-PLAYTEST.md
+          tar -czf SpikeBall-Linux-x86_64.tar.gz -C build/linux .
 
       - name: Upload Linux build and real render
         uses: actions/upload-artifact@v4
