@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://kbs2r8cn8oef"
+path="res://.godot/imported/Sonic Racing.mp3-b882a32d0f863ec495274ffeccd20565.mp3str"
+
+[deps]
+
+source_file="res://music/Sonic Racing.mp3"
+dest_files=["res://.godot/imported/Sonic Racing.mp3-b882a32d0f863ec495274ffeccd20565.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

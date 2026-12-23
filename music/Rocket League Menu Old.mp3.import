@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://u1cpwk048hr6"
+path="res://.godot/imported/Rocket League Menu Old.mp3-5a8b02b15cb9c414970a61c5585cb02b.mp3str"
+
+[deps]
+
+source_file="res://music/Rocket League Menu Old.mp3"
+dest_files=["res://.godot/imported/Rocket League Menu Old.mp3-5a8b02b15cb9c414970a61c5585cb02b.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4
